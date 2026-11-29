@@ -18,10 +18,15 @@ type Transaction = {
   new_quantity: number;
   reason: string | null;
   created_at: string;
+  unit_cost: number | null;
 };
 
-const REASONS = ["Stock received", "Damaged", "Lost", "Correction", "Other"];
-const REASON_OPTIONS = REASONS.map((r) => ({ label: r, value: r }));
+const ADD_REASONS = ["Stock received", "Correction", "Other"];
+const REMOVE_REASONS = ["Damaged", "Expired", "Lost / Stolen", "Correction", "Other"];
+// Removals for these reasons are written off: their value at average cost is
+// counted as a loss against profit (see adjust_stock / get_report).
+const LOSS_REASONS = new Set(["Damaged", "Expired", "Lost / Stolen"]);
+const toOptions = (list: string[]) => list.map((r) => ({ label: r, value: r }));
 
 export default function AdjustStock() {
   const { productId } = useLocalSearchParams<{ productId: string }>();
@@ -33,7 +38,7 @@ export default function AdjustStock() {
   const [packSize, setPackSize] = useState<number | null>(null);
   const [amount, setAmount] = useState("");
   const [direction, setDirection] = useState<"add" | "remove">("add");
-  const [reason, setReason] = useState(REASONS[0]);
+  const [reason, setReason] = useState(ADD_REASONS[0]);
   const [totalCost, setTotalCost] = useState("");
   const [currentCostPrice, setCurrentCostPrice] = useState<number | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -59,7 +64,7 @@ export default function AdjustStock() {
   const loadTransactions = useCallback(async () => {
     const { data, error } = await supabase
       .from("inventory_transactions")
-      .select("id, type, quantity, previous_quantity, new_quantity, reason, created_at")
+      .select("id, type, quantity, previous_quantity, new_quantity, reason, created_at, unit_cost")
       .eq("product_id", productId)
       .order("created_at", { ascending: false })
       .limit(20);
@@ -73,6 +78,16 @@ export default function AdjustStock() {
       loadTransactions();
     }, [loadProduct, loadTransactions]),
   );
+
+  function changeDirection(next: "add" | "remove") {
+    setDirection(next);
+    setReason(next === "add" ? ADD_REASONS[0] : REMOVE_REASONS[0]);
+  }
+
+  const amountNum = parseFloat(amount);
+  const isLoss = direction === "remove" && LOSS_REASONS.has(reason);
+  const lossPreview =
+    isLoss && amountNum > 0 && currentCostPrice != null ? amountNum * currentCostPrice : null;
 
   async function handleAdjust() {
     const num = parseFloat(amount);
@@ -128,13 +143,13 @@ export default function AdjustStock() {
       <View style={styles.adjustRow}>
         <Pressable
           style={[styles.dirButton, direction === "add" && styles.dirButtonActive]}
-          onPress={() => setDirection("add")}
+          onPress={() => changeDirection("add")}
         >
           <Text style={[styles.dirText, direction === "add" && styles.dirTextActive]}>+ Add</Text>
         </Pressable>
         <Pressable
           style={[styles.dirButton, direction === "remove" && styles.dirButtonActive]}
-          onPress={() => setDirection("remove")}
+          onPress={() => changeDirection("remove")}
         >
           <Text style={[styles.dirText, direction === "remove" && styles.dirTextActive]}>− Remove</Text>
         </Pressable>
@@ -170,7 +185,19 @@ export default function AdjustStock() {
         </>
       )}
 
-      <SegmentedControl options={REASON_OPTIONS} value={reason} onChange={setReason} />
+      <SegmentedControl
+        options={toOptions(direction === "add" ? ADD_REASONS : REMOVE_REASONS)}
+        value={reason}
+        onChange={setReason}
+      />
+
+      {isLoss && (
+        <Text style={styles.lossHint}>
+          {lossPreview != null
+            ? `Recorded as a loss of Rs. ${lossPreview.toFixed(2)} (at avg. cost) and deducted from profit.`
+            : "Recorded as a loss at the average cost price and deducted from profit."}
+        </Text>
+      )}
 
       <Button
         title={loading ? "Saving..." : "Save Adjustment"}
@@ -193,6 +220,11 @@ export default function AdjustStock() {
               {formatQuantity(item.new_quantity, { unit_type: unitType, unit: unitLabel, pack_size: packSize, pack_price: null })})
             </Text>
             <Text style={styles.historyReason}>{item.reason ?? item.type}</Text>
+            {item.type === "loss" && item.unit_cost != null && (
+              <Text style={styles.historyLoss}>
+                Loss: Rs. {(Math.abs(Number(item.quantity)) * Number(item.unit_cost)).toFixed(2)}
+              </Text>
+            )}
             <Text style={styles.historyDate}>{new Date(item.created_at).toLocaleDateString()}</Text>
           </View>
         )}
@@ -246,6 +278,8 @@ const styles = StyleSheet.create({
   historyRow: { paddingVertical: theme.spacing.sm, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
   historyText: { color: theme.colors.text, fontWeight: "600" },
   historyReason: { color: theme.colors.muted, fontSize: 12 },
+  historyLoss: { color: theme.colors.error, fontSize: 12, fontWeight: "600" },
+  lossHint: { color: theme.colors.error, fontSize: 12, marginBottom: theme.spacing.md },
   historyDate: { color: theme.colors.muted, fontSize: 11, marginTop: 2 },
   empty: { color: theme.colors.muted, textAlign: "center", marginTop: theme.spacing.lg },
 });

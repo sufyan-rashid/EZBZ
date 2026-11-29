@@ -20,6 +20,8 @@ type ReportData = {
   cogs: number;
   gross_profit: number;
   expenses: number;
+  stock_loss?: number;
+  stock_loss_items?: { name: string; reason: string | null; quantity: number; amount: number }[];
   net_profit: number;
   top_products: { name: string; quantity_sold: number; revenue: number }[];
   expense_categories: { category: string; total: number }[];
@@ -217,8 +219,24 @@ export default function Reports() {
             <Row label="COGS" value={formatCurrency(report.cogs)} />
             <Row label="Gross Profit" value={formatCurrency(report.gross_profit)} />
             <Row label="Expenses" value={formatCurrency(report.expenses)} />
+            <Row label="Stock Loss (damaged / expired / lost)" value={formatCurrency(report.stock_loss ?? 0)} />
             <Row label="Net Profit" value={formatCurrency(report.net_profit)} bold />
           </View>
+
+          {(report.stock_loss_items?.length ?? 0) > 0 && (
+            <>
+              <Text style={styles.sectionTitle}>Stock Loss</Text>
+              <View style={styles.card}>
+                {report.stock_loss_items!.map((l, i) => (
+                  <Row
+                    key={i}
+                    label={`${l.name} (×${Number(l.quantity)}${l.reason ? ` · ${l.reason}` : ""})`}
+                    value={formatCurrency(Number(l.amount))}
+                  />
+                ))}
+              </View>
+            </>
+          )}
 
           <Text style={styles.sectionTitle}>Top Products</Text>
           <View style={styles.card}>
