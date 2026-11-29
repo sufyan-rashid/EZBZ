@@ -1,5 +1,9 @@
 import { Stack } from "expo-router";
 
+// Opening a nested screen from another tab or a link still puts the list
+// underneath it, so the header back button always leads to the list.
+export const unstable_settings = { initialRouteName: "index" };
+
 export default function MoreLayout() {
   return (
     <Stack screenOptions={{ headerShown: true }}>
@@ -17,7 +21,6 @@ export default function MoreLayout() {
       <Stack.Screen name="team/index" options={{ title: "Team" }} />
       <Stack.Screen name="team/invite" options={{ title: "Invite Team Member" }} />
       <Stack.Screen name="team/[id]" options={{ title: "Edit Permissions" }} />
-      <Stack.Screen name="admin/index" options={{ title: "Admin" }} />
       <Stack.Screen name="pending-sync" options={{ title: "Pending Sync" }} />
     </Stack>
   );

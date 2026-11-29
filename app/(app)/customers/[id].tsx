@@ -347,7 +347,7 @@ export default function CustomerProfile() {
             <Pressable
               key={o.id}
               style={styles.orderRow}
-              onPress={() => router.push(`/(app)/orders/${o.id}`)}
+              onPress={() => router.push(`/(app)/orders/${o.id}`, { withAnchor: true })}
             >
               <Text style={styles.orderText}>{o.order_number}</Text>
               <View style={{ alignItems: "flex-end" }}>

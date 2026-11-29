@@ -65,7 +65,7 @@ export default function CustomersList() {
         {canAdd && <Button title="+ Add" size="sm" onPress={() => router.push("/(app)/customers/new")} />}
       </View>
       {pendingCustomerCount + pendingPaymentCount > 0 && (
-        <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync")}>
+        <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync", { withAnchor: true })}>
           <Text style={styles.pendingBannerText}>
             ⏳ {pendingCustomerCount > 0
               ? `${pendingCustomerCount} new customer${pendingCustomerCount === 1 ? "" : "s"}`

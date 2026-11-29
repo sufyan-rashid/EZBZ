@@ -140,7 +140,7 @@ export default function Dashboard() {
             : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
         const totalCount = pendingOrderCount + pendingReturnCount + pendingCustomerCount + pendingPaymentCount;
         return (
-          <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync")}>
+          <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync", { withAnchor: true })}>
             <Text style={styles.pendingBannerText}>
               ⏳ {label} waiting to sync
               {pendingOrderTotal > 0 ? ` (~${formatCurrency(pendingOrderTotal)})` : ""} — today&apos;s numbers below
@@ -173,7 +173,7 @@ export default function Dashboard() {
         </Pressable>
         <Pressable
           style={styles.statCard}
-          onPress={() => can(permissions, "returns", "view") && router.push("/(app)/more/returns")}
+          onPress={() => can(permissions, "returns", "view") && router.push("/(app)/more/returns", { withAnchor: true })}
         >
           <Text style={[styles.statValue, todayReturns > 0 && { color: theme.colors.error }]}>
             {formatCurrency(todayReturns)}
@@ -191,12 +191,12 @@ export default function Dashboard() {
           <>
             <Pressable
               style={styles.statCard}
-              onPress={() => can(permissions, "expenses", "view") && router.push("/(app)/more/expenses")}
+              onPress={() => can(permissions, "expenses", "view") && router.push("/(app)/more/expenses", { withAnchor: true })}
             >
               <Text style={styles.statValue}>{formatCurrency(stats?.today_expenses ?? 0)}</Text>
               <Text style={styles.statLabel}>Today&apos;s Expenses</Text>
             </Pressable>
-            <Pressable style={styles.statCard} onPress={() => router.push("/(app)/more/reports")}>
+            <Pressable style={styles.statCard} onPress={() => router.push("/(app)/more/reports", { withAnchor: true })}>
               <Text
                 style={[
                   styles.statValue,
@@ -347,7 +347,7 @@ export default function Dashboard() {
               <Pressable
                 key={o.id}
                 style={styles.listRow}
-                onPress={() => router.push(`/(app)/orders/${o.id}`)}
+                onPress={() => router.push(`/(app)/orders/${o.id}`, { withAnchor: true })}
               >
                 <Text style={styles.listRowText}>
                   {o.order_number} — {o.customers?.name ?? "Walk-in"}
@@ -366,7 +366,7 @@ export default function Dashboard() {
             {canAddOrder && (
               <Pressable
                 style={styles.quickAction}
-                onPress={() => router.push("/(app)/orders/new")}
+                onPress={() => router.push("/(app)/orders/new", { withAnchor: true })}
               >
                 <Text style={styles.quickActionText}>+ Order</Text>
               </Pressable>
@@ -374,7 +374,7 @@ export default function Dashboard() {
             {canAddProduct && (
               <Pressable
                 style={styles.quickAction}
-                onPress={() => router.push("/(app)/products/new")}
+                onPress={() => router.push("/(app)/products/new", { withAnchor: true })}
               >
                 <Text style={styles.quickActionText}>+ Product</Text>
               </Pressable>
@@ -382,7 +382,7 @@ export default function Dashboard() {
             {canAddCustomer && (
               <Pressable
                 style={styles.quickAction}
-                onPress={() => router.push("/(app)/customers/new")}
+                onPress={() => router.push("/(app)/customers/new", { withAnchor: true })}
               >
                 <Text style={styles.quickActionText}>+ Customer</Text>
               </Pressable>
@@ -390,7 +390,7 @@ export default function Dashboard() {
             {canAddExpense && (
               <Pressable
                 style={styles.quickAction}
-                onPress={() => router.push("/(app)/more/expenses/new")}
+                onPress={() => router.push("/(app)/more/expenses/new", { withAnchor: true })}
               >
                 <Text style={styles.quickActionText}>+ Expense</Text>
               </Pressable>
@@ -398,7 +398,7 @@ export default function Dashboard() {
             {canAddReturn && (
               <Pressable
                 style={styles.quickAction}
-                onPress={() => router.push("/(app)/more/returns/new")}
+                onPress={() => router.push("/(app)/more/returns/new", { withAnchor: true })}
               >
                 <Text style={styles.quickActionText}>+ Return</Text>
               </Pressable>

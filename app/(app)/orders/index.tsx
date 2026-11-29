@@ -69,7 +69,7 @@ export default function OrdersList() {
         )}
       </View>
       {pendingOrderCount > 0 && (
-        <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync")}>
+        <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync", { withAnchor: true })}>
           <Text style={styles.pendingBannerText}>
             ⏳ {pendingOrderCount} sale{pendingOrderCount === 1 ? "" : "s"} waiting to sync
             {pendingOrderTotal > 0 ? ` (~${formatCurrency(pendingOrderTotal)})` : ""} — tap to review

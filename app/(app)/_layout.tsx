@@ -29,6 +29,9 @@ export default function AppLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        // Leaving a tab resets it, so coming back to Orders/Customers/Products
+        // shows the list instead of whichever record was open last.
+        popToTopOnBlur: true,
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.muted,
       }}

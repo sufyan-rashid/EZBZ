@@ -14,7 +14,7 @@ export default function FirstProduct() {
       </Text>
       <Button
         title="Add Product"
-        onPress={() => router.push("/(app)/products/new")}
+        onPress={() => router.push("/(app)/products/new", { withAnchor: true })}
         style={{ marginBottom: theme.spacing.md }}
       />
       <Pressable

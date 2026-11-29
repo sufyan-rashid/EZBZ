@@ -1,5 +1,9 @@
 import { Stack } from "expo-router";
 
+// Opening a nested screen from another tab or a link still puts the list
+// underneath it, so the header back button always leads to the list.
+export const unstable_settings = { initialRouteName: "index" };
+
 export default function OrdersLayout() {
   return (
     <Stack screenOptions={{ headerShown: true }}>
