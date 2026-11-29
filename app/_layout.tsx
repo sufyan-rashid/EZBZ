@@ -1,6 +1,7 @@
 import { Slot, useRouter, useSegments } from "expo-router";
 import { useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
+import { Platform, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "../src/hooks/useAuth";
 import { BusinessProvider, useBusiness } from "../src/hooks/useBusiness";
@@ -10,6 +11,7 @@ import { OfflineSyncProvider } from "../src/hooks/useOfflineSync";
 import { AlertHost } from "../src/components/alert-host";
 import { OfflineBanner } from "../src/components/offline-banner";
 import { getLandingRoute } from "../src/lib/permissions";
+import { theme } from "../src/lib/theme";
 
 function RootLayoutNav() {
   const { session, loading: authLoading } = useAuth();
@@ -75,18 +77,41 @@ function RootLayoutNav() {
   if (!initialLoadDone) return null;
 
   return (
-    <>
-      {/* Dark icons (clock/battery/signal) since the app is light-themed
-          only — without this it defaults to "auto", which can render
-          invisible light icons on a light background depending on the
-          device's system theme. */}
-      <StatusBar style="dark" />
-      <OfflineBanner />
-      <Slot />
-      <AlertHost />
-    </>
+    <View style={styles.page}>
+      <View style={styles.frame}>
+        {/* Dark icons (clock/battery/signal) since the app is light-themed
+            only — without this it defaults to "auto", which can render
+            invisible light icons on a light background depending on the
+            device's system theme. */}
+        <StatusBar style="dark" />
+        <OfflineBanner />
+        <Slot />
+        <AlertHost />
+      </View>
+    </View>
   );
 }
+
+// The screens are designed for phone width. On a desktop browser they used
+// to stretch edge to edge, so the web app sits in a centered column there.
+const FRAME_MAX_WIDTH = 640;
+
+const styles = StyleSheet.create({
+  page: {
+    flex: 1,
+    backgroundColor: Platform.OS === "web" ? "#E2E8F0" : theme.colors.background,
+    alignItems: "center",
+  },
+  frame: {
+    flex: 1,
+    width: "100%",
+    maxWidth: Platform.OS === "web" ? FRAME_MAX_WIDTH : undefined,
+    backgroundColor: theme.colors.background,
+    ...(Platform.OS === "web"
+      ? { borderLeftWidth: 1, borderRightWidth: 1, borderColor: theme.colors.border }
+      : null),
+  },
+});
 
 export default function RootLayout() {
   return (
