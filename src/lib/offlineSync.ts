@@ -16,6 +16,31 @@ import {
 
 export type SyncResult = { synced: number; failed: number; failedLabels: string[] };
 
+// Inserts a customer tagged with clientRef, or returns the one an earlier
+// attempt already created (the unique business_id + client_ref rejects a copy).
+async function insertCustomerOnce(
+  businessId: string,
+  clientRef: string,
+  fields: { name: string; phone: string | null; email?: string | null; address?: string | null; notes?: string | null },
+): Promise<string> {
+  const { data, error } = await supabase
+    .from("customers")
+    .insert({ business_id: businessId, client_ref: clientRef, ...fields })
+    .select("id")
+    .single();
+  if (!error) return data.id;
+  if (error.code !== "23505") throw error;
+  const { data: existing, error: lookupError } = await supabase
+    .from("customers")
+    .select("id")
+    .eq("business_id", businessId)
+    .eq("client_ref", clientRef)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!existing) throw error;
+  return existing.id;
+}
+
 // Syncs the offline queue one entry at a time, oldest first, so orders get
 // their real server-assigned numbers in the order they actually happened.
 // A failure on one entry (e.g. a stock conflict with something another
@@ -29,7 +54,7 @@ export async function syncPendingOrders(
   onProgress?: (current: number, total: number) => void,
 ): Promise<SyncResult> {
   const items = (await getPendingOrders(businessId, userId))
-    .filter((i) => i.status === "pending" || i.status === "failed")
+    .filter((i) => i.status !== "synced")
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   let synced = 0;
@@ -44,17 +69,14 @@ export async function syncPendingOrders(
     try {
       let finalCustomerId = item.payload.customerId;
       if (item.payload.customerId === "__new__" && item.payload.newCustomerName.trim()) {
-        const { data: newCustomer, error: customerError } = await supabase
-          .from("customers")
-          .insert({
-            business_id: businessId,
-            name: item.payload.newCustomerName.trim(),
-            phone: item.payload.newCustomerPhone.trim() || null,
-          })
-          .select("id")
-          .single();
-        if (customerError) throw customerError;
-        finalCustomerId = newCustomer.id;
+        finalCustomerId = await insertCustomerOnce(businessId, `${item.local_id}:customer`, {
+          name: item.payload.newCustomerName.trim(),
+          phone: item.payload.newCustomerPhone.trim() || null,
+        });
+        // Remember the customer now, so a later retry of this sale reuses them.
+        await updatePendingOrder(businessId, userId, item.local_id, {
+          payload: { ...item.payload, customerId: finalCustomerId },
+        });
       } else if (item.payload.customerId === "__new__") {
         finalCustomerId = null;
       }
@@ -72,13 +94,13 @@ export async function syncPendingOrders(
         })),
         p_payment_method: item.payload.paymentMethod,
         p_amount_paid: item.payload.amountPaid,
+        p_client_ref: item.local_id,
       });
       if (error) throw error;
 
-      const { data: orderRow } = await supabase.from("orders").select("order_number").eq("id", orderId).maybeSingle();
+      void orderId;
       await removePendingOrder(businessId, userId, item.local_id);
       synced++;
-      void orderRow;
     } catch (e: any) {
       failed++;
       failedLabels.push(item.local_label);
@@ -98,7 +120,7 @@ export async function syncPendingReturns(
   onProgress?: (current: number, total: number) => void,
 ): Promise<SyncResult> {
   const items = (await getPendingReturns(businessId, userId))
-    .filter((i) => i.status === "pending" || i.status === "failed")
+    .filter((i) => i.status !== "synced")
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   let synced = 0;
@@ -120,6 +142,7 @@ export async function syncPendingReturns(
         p_notes: item.payload.notes || null,
         p_dry_run: false,
         p_refund_method: item.payload.refundMethod ?? "cash",
+        p_client_ref: item.local_id,
       });
       if (error) throw error;
 
@@ -144,7 +167,7 @@ export async function syncPendingCustomers(
   onProgress?: (current: number, total: number) => void,
 ): Promise<SyncResult> {
   const items = (await getPendingCustomers(businessId, userId))
-    .filter((i) => i.status === "pending" || i.status === "failed")
+    .filter((i) => i.status !== "synced")
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   let synced = 0;
@@ -157,15 +180,13 @@ export async function syncPendingCustomers(
     await updatePendingCustomer(businessId, userId, item.local_id, { status: "syncing", error: undefined });
 
     try {
-      const { error } = await supabase.from("customers").insert({
-        business_id: businessId,
+      await insertCustomerOnce(businessId, item.local_id, {
         name: item.payload.name,
         phone: item.payload.phone || null,
         email: item.payload.email || null,
         address: item.payload.address || null,
         notes: item.payload.notes || null,
       });
-      if (error) throw error;
 
       await removePendingCustomer(businessId, userId, item.local_id);
       synced++;
@@ -188,7 +209,7 @@ export async function syncPendingCustomerPayments(
   onProgress?: (current: number, total: number) => void,
 ): Promise<SyncResult> {
   const items = (await getPendingCustomerPayments(businessId, userId))
-    .filter((i) => i.status === "pending" || i.status === "failed")
+    .filter((i) => i.status !== "synced")
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   let synced = 0;
@@ -204,6 +225,7 @@ export async function syncPendingCustomerPayments(
       const { error } = await supabase.rpc("record_customer_payment", {
         p_customer_id: item.payload.customerId,
         p_amount: item.payload.amount,
+        p_client_ref: item.local_id,
       });
       if (error) throw error;
 

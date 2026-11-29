@@ -686,12 +686,12 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.create_order(p_business_id uuid, p_customer_id uuid, p_discount_type text, p_discount_value numeric, p_notes text, p_items jsonb, p_amount_paid numeric DEFAULT NULL::numeric, p_payment_method text DEFAULT 'cash'::text)
- RETURNS uuid
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+CREATE OR REPLACE FUNCTION public.create_order(p_business_id uuid, p_customer_id uuid, p_discount_type text, p_discount_value numeric, p_notes text, p_items jsonb, p_amount_paid numeric default null::numeric, p_payment_method text default 'cash'::text, p_client_ref text default null)
+ returns uuid
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
 declare
   v_business_id uuid := p_business_id;
   v_order_id uuid;
@@ -705,6 +705,7 @@ declare
   v_product record;
   v_unit_price numeric;
   v_line_subtotal numeric;
+  v_existing jsonb;
 begin
   if not exists (select 1 from business_members where business_id = v_business_id and user_id = auth.uid()) then
     raise exception 'You are not a member of this business';
@@ -712,6 +713,13 @@ begin
 
   if not has_permission(v_business_id, 'orders', 'add') then
     raise exception 'You do not have permission to create orders';
+  end if;
+
+  if p_client_ref is not null then
+    select result into v_existing from client_operations where business_id = v_business_id and client_ref = p_client_ref;
+    if v_existing is not null then
+      return (v_existing->>'order_id')::uuid;
+    end if;
   end if;
 
   if p_customer_id is not null and not exists (select 1 from customers where id = p_customer_id and business_id = v_business_id) then
@@ -772,17 +780,22 @@ begin
             v_product.stock_quantity, v_product.stock_quantity - (v_item->>'quantity')::numeric, 'Order sale', 'order', v_order_id, auth.uid());
   end loop;
 
+  if p_client_ref is not null then
+    insert into client_operations (business_id, client_ref, kind, result)
+    values (v_business_id, p_client_ref, 'order', jsonb_build_object('order_id', v_order_id));
+  end if;
+
   return v_order_id;
 end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.create_return(p_business_id uuid, p_customer_id uuid, p_items jsonb, p_deduction_type text, p_deduction_value numeric, p_notes text, p_dry_run boolean DEFAULT false, p_refund_method text DEFAULT 'cash'::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+CREATE OR REPLACE FUNCTION public.create_return(p_business_id uuid, p_customer_id uuid, p_items jsonb, p_deduction_type text, p_deduction_value numeric, p_notes text, p_dry_run boolean default false, p_refund_method text default 'cash'::text, p_client_ref text default null)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
 declare
   v_business_id uuid := p_business_id;
   v_return_id uuid;
@@ -813,9 +826,18 @@ declare
   v_remaining numeric;
   v_apply numeric;
   v_ord record;
+  v_existing jsonb;
+  v_result jsonb;
 begin
   if not has_permission(v_business_id, 'returns', 'add') then
     raise exception 'You do not have permission to process returns';
+  end if;
+
+  if p_client_ref is not null and not p_dry_run then
+    select result into v_existing from client_operations where business_id = v_business_id and client_ref = p_client_ref;
+    if v_existing is not null then
+      return v_existing;
+    end if;
   end if;
 
   if v_refund_method not in ('cash', 'card', 'bank', 'online', 'other') then
@@ -945,9 +967,16 @@ begin
     where id = v_return_id;
   end if;
 
-  return jsonb_build_object('return_id', v_return_id, 'return_number', v_return_number, 'items', v_line_items,
+  v_result := jsonb_build_object('return_id', v_return_id, 'return_number', v_return_number, 'items', v_line_items,
     'gross_amount', v_gross, 'deduction_amount', v_deduction, 'net_amount', v_net,
     'customer_due', v_customer_due, 'credit_applied', v_credit, 'cash_refund', v_cash_refund);
+
+  if p_client_ref is not null and not p_dry_run then
+    insert into client_operations (business_id, client_ref, kind, result)
+    values (v_business_id, p_client_ref, 'return', v_result);
+  end if;
+
+  return v_result;
 end;
 $function$
 ;
@@ -1304,12 +1333,12 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.record_customer_payment(p_customer_id uuid, p_amount numeric, p_payment_method text DEFAULT 'cash'::text)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+CREATE OR REPLACE FUNCTION public.record_customer_payment(p_customer_id uuid, p_amount numeric, p_payment_method text default 'cash'::text, p_client_ref text default null)
+ returns void
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
 declare
   v_business_id uuid;
   v_remaining numeric := round(p_amount, 2);
@@ -1325,6 +1354,12 @@ begin
 
   if not has_permission(v_business_id, 'orders', 'edit') then
     raise exception 'You do not have permission to record payments';
+  end if;
+
+  if p_client_ref is not null and exists (
+    select 1 from client_operations where business_id = v_business_id and client_ref = p_client_ref
+  ) then
+    return;
   end if;
 
   if p_amount <= 0 then
@@ -1353,6 +1388,11 @@ begin
     values (v_business_id, v_order.id, p_customer_id, v_apply, coalesce(p_payment_method, 'cash'), auth.uid());
     v_remaining := v_remaining - v_apply;
   end loop;
+
+  if p_client_ref is not null then
+    insert into client_operations (business_id, client_ref, kind, result)
+    values (v_business_id, p_client_ref, 'customer_payment', jsonb_build_object('amount', round(p_amount, 2)));
+  end if;
 end;
 $function$
 ;
@@ -1890,3 +1930,21 @@ begin
   limit least(greatest(coalesce(p_limit, 200), 1), 1000);
 end;
 $function$;
+
+-- ===== Offline sync idempotency (migration 20261129184918) =====
+
+create table public.client_operations (
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  client_ref text not null,
+  kind text not null,
+  result jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (business_id, client_ref)
+);
+alter table public.client_operations enable row level security;
+revoke all on public.client_operations from anon, authenticated;
+
+-- Customers created from the offline queue use the same idea via a column,
+-- since they are inserted directly rather than through a function.
+alter table public.customers add column client_ref text;
+alter table public.customers add constraint customers_business_client_ref_key unique (business_id, client_ref);

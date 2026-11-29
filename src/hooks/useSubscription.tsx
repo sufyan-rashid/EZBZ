@@ -6,6 +6,7 @@ import {
     useState,
 } from "react";
 import { supabase } from "../lib/supabase";
+import { cachedRead } from "../lib/offlineCache";
 import { getEffectiveStatus, EffectiveSubscriptionStatus } from "../lib/subscriptionStatus";
 import { useBusiness } from "./useBusiness";
 
@@ -45,17 +46,14 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       return;
     }
     setLoading(true);
-    const { data, error } = await supabase
-      .from("subscriptions")
-      .select("*")
-      .eq("business_id", business.id)
-      .maybeSingle();
-    if (error) {
-      console.log("Error fetching subscription:", error.message);
-      setSubscription(null);
-    } else {
-      setSubscription(data);
-    }
+    // Offline, the last saved copy is used; its expiry date still decides
+    // whether the subscription is active, so being offline never unlocks or
+    // locks the app by itself.
+    const { data, error } = await cachedRead(`subscription_${business.id}`, () =>
+      supabase.from("subscriptions").select("*").eq("business_id", business.id).maybeSingle(),
+    );
+    if (error) console.log("Error fetching subscription:", (error as any)?.message ?? error);
+    setSubscription((data as Subscription | null) ?? null);
     setLoading(false);
   }
 

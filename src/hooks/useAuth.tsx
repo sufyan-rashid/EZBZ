@@ -1,4 +1,4 @@
-import { Session } from "@supabase/supabase-js";
+import { isAuthRetryableFetchError, Session } from "@supabase/supabase-js";
 import {
   createContext,
   ReactNode,
@@ -14,7 +14,8 @@ import {
   justClaimedRecently,
 } from "../lib/deviceSession";
 import { showAlert } from "../lib/alert";
-import { supabase } from "../lib/supabase";
+import { readStoredSession, supabase } from "../lib/supabase";
+import { clearCache } from "../lib/offlineCache";
 
 type AuthContextType = { session: Session | null; loading: boolean };
 const AuthContext = createContext<AuthContextType>({
@@ -46,7 +47,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastAccessToken = useRef<string | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }) => {
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (!data.session && error && isAuthRetryableFetchError(error)) {
+        // Offline with an expired access token: stay signed in from the stored
+        // session. supabase-js refreshes it on the first request once online.
+        const stored = await readStoredSession();
+        if (stored) {
+          lastAccessToken.current = stored.access_token;
+          setSession(stored);
+          setLoading(false);
+          initialLoadDone.current = true;
+          return;
+        }
+      }
       if (data.session) {
         const valid = await isDeviceSessionValid(data.session.user.id);
         if (!valid) {
@@ -68,8 +81,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      async (_event, newSession) => {
-        if (!initialLoadDone.current && !newSession) return;
+      async (event, newSession) => {
+        // Only an actual sign-out clears the session. A null from any other
+        // event (e.g. INITIAL_SESSION while offline with an expired token)
+        // would otherwise log out a user who is still signed in on this device.
+        if (!newSession && event !== "SIGNED_OUT") return;
+        if (event === "SIGNED_OUT") void clearCache();
         if (newSession && newSession.access_token === lastAccessToken.current) {
           return;
         }

@@ -5,6 +5,8 @@ import { useNetwork } from "./useNetwork";
 import { showAlert } from "../lib/alert";
 import { getPendingOrders, getPendingReturns, getPendingCustomers, getPendingCustomerPayments } from "../lib/offlineQueue";
 import { syncAllPending } from "../lib/offlineSync";
+import { supabase } from "../lib/supabase";
+import { AppState } from "react-native";
 
 type OfflineSyncContextType = {
   pendingOrderCount: number;
@@ -82,6 +84,12 @@ export function OfflineSyncProvider({ children }: { children: ReactNode }) {
       const totalCount = before.reduce((sum, list) => sum + list.filter((i) => i.status !== "synced").length, 0);
       if (totalCount === 0) return;
 
+      // After time offline the access token has usually expired; getSession()
+      // refreshes it now that there's a connection, so the sync doesn't fail
+      // every item as unauthorized.
+      const { data: current } = await supabase.auth.getSession();
+      if (!current.session) return;
+
       const { customerResult, orderResult, returnResult, paymentResult } = await syncAllPending(
         business.id,
         session.user.id,
@@ -116,6 +124,21 @@ export function OfflineSyncProvider({ children }: { children: ReactNode }) {
       triggerSync();
     }
     wasConnected.current = isConnected;
+  }, [isConnected, triggerSync]);
+
+  // Sales left from an earlier offline session sync as soon as the app opens
+  // online, and whenever it comes back to the foreground — not only when the
+  // connection changes while the app is open.
+  useEffect(() => {
+    if (isConnected) triggerSync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id, session?.user.id]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active" && isConnected) triggerSync();
+    });
+    return () => sub.remove();
   }, [isConnected, triggerSync]);
 
   return (

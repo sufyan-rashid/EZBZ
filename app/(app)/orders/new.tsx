@@ -15,7 +15,7 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useNetwork } from "../../../src/hooks/useNetwork";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
-import { addPendingOrder, getQueuedQuantityForProduct } from "../../../src/lib/offlineQueue";
+import { addPendingOrder, getQueuedQuantityForProduct, newLocalId } from "../../../src/lib/offlineQueue";
 import { generateAndShareInvoice } from "../../../src/lib/invoice";
 import { showAlert } from "../../../src/lib/alert";
 import { SegmentedControl } from "../../../src/components/segmented-control";
@@ -24,6 +24,7 @@ import { can } from "../../../src/lib/permissions";
 import { effectiveUnitPrice, formatQuantity, splitPacks, UnitType } from "../../../src/lib/units";
 import { formatCurrency, isLessThanAmount } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
+import { cachedRead, isNetworkError } from "../../../src/lib/offlineCache";
 
 const PAYMENT_METHODS = [
   { label: "Cash", value: "cash" },
@@ -167,27 +168,26 @@ export default function NewOrder() {
 
   function loadCustomers() {
     if (!business) return;
-    supabase
-      .from("customers")
-      .select("id, name")
-      .eq("business_id", business.id)
-      .order("name")
-      .then(({ data }) => setCustomers(data ?? []));
+    // Saved copies keep the sale screen usable when the app is opened offline.
+    cachedRead(`customer_names_${business.id}`, () =>
+      supabase.from("customers").select("id, name").eq("business_id", business.id).order("name"),
+    ).then(({ data }) => setCustomers((data as Customer[] | null) ?? []));
   }
 
   useEffect(() => {
     loadCustomers();
     if (!business) return;
-    supabase
-      .from("products")
-      .select("id, name, selling_price, stock_quantity, unit_type, unit, pack_size, pack_price")
-      .eq("business_id", business.id)
-      .eq("is_active", true)
-      .order("name")
-      .then(({ data, error }) => {
-        if (error) console.log("Error fetching products:", error.message);
-        setProducts(data ?? []);
-      });
+    cachedRead(`sale_products_${business.id}`, () =>
+      supabase
+        .from("products")
+        .select("id, name, selling_price, stock_quantity, unit_type, unit, pack_size, pack_price")
+        .eq("business_id", business.id)
+        .eq("is_active", true)
+        .order("name"),
+    ).then(({ data, error }) => {
+      if (error) console.log("Error fetching products:", (error as any)?.message ?? error);
+      setProducts((data as Product[] | null) ?? []);
+    });
   }, [business?.id]);
 
   const filteredProducts = products.filter((p) =>
@@ -414,26 +414,39 @@ export default function NewOrder() {
       }
     }
 
-    if (!isConnected) {
+    // One id for this sale whether it goes online now or through the offline
+    // queue; the server uses it to never record the same sale twice.
+    const clientRef = newLocalId();
+    const businessId = business.id;
+    const userId = session.user.id;
+
+    // `createdCustomerId` is set when the new customer was already saved
+    // online before the connection dropped, so the queue doesn't add them again.
+    async function saveOffline(createdCustomerId?: string, connectionDropped = false) {
       setSaving(true);
-      const pending = await addPendingOrder(business.id, session.user.id, {
-        customerId: customerId || null,
-        newCustomerName,
-        newCustomerPhone,
-        discountType,
-        discountValue: discountNum,
-        notes: notes.trim(),
-        items: validCart.map((c) => ({
-          product_id: c.product_id,
-          product_name: c.name,
-          quantity: c.quantity,
-          unit_price_override:
-            c.unit_type === "pack" ? effectiveUnitPrice(c.quantity, cartItemSubtotal(c), c.unit_price) : undefined,
-        })),
-        paymentMethod,
-        amountPaid: amountPaidNum,
-        totalEstimate: total,
-      });
+      const pending = await addPendingOrder(
+        businessId,
+        userId,
+        {
+          customerId: createdCustomerId ?? (customerId || null),
+          newCustomerName,
+          newCustomerPhone,
+          discountType,
+          discountValue: discountNum,
+          notes: notes.trim(),
+          items: validCart.map((c) => ({
+            product_id: c.product_id,
+            product_name: c.name,
+            quantity: c.quantity,
+            unit_price_override:
+              c.unit_type === "pack" ? effectiveUnitPrice(c.quantity, cartItemSubtotal(c), c.unit_price) : undefined,
+          })),
+          paymentMethod,
+          amountPaid: amountPaidNum,
+          totalEstimate: total,
+        },
+        clientRef,
+      );
       await refreshOfflineSync();
 
       if (printFormat) {
@@ -442,9 +455,13 @@ export default function NewOrder() {
       setSaving(false);
       showAlert(
         "Saved Offline",
-        `${pending.local_label} — ${formatCurrency(total)}. Kept safely on this device and will sync automatically once you're back online.`,
+        `${connectionDropped ? "The internet connection failed, so this sale was kept on this device. " : ""}${pending.local_label} — ${formatCurrency(total)}. It will sync automatically once you're back online.`,
       );
       resetFormForNextSale();
+    }
+
+    if (!isConnected) {
+      await saveOffline();
       return;
     }
 
@@ -458,11 +475,16 @@ export default function NewOrder() {
           business_id: business.id,
           name: newCustomerName.trim(),
           phone: newCustomerPhone.trim() || null,
+          client_ref: `${clientRef}:customer`,
         })
         .select("id")
         .single();
       if (customerError) {
         setSaving(false);
+        if (isNetworkError(customerError)) {
+          await saveOffline(undefined, true);
+          return;
+        }
         showAlert("Error", customerError.message);
         return;
       }
@@ -483,9 +505,16 @@ export default function NewOrder() {
       })),
       p_payment_method: paymentMethod,
       p_amount_paid: amountPaidNum,
+      p_client_ref: clientRef,
     });
     setSaving(false);
     if (error) {
+      if (isNetworkError(error)) {
+        // The sale may or may not have reached the server. Queuing it with the
+        // same clientRef is safe either way: if it did, sync returns that sale.
+        await saveOffline(finalCustomerId ?? undefined, true);
+        return;
+      }
       if (error.message.includes("stock_quantity_check")) {
         showAlert(
           "Not enough stock",

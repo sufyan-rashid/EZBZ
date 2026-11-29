@@ -116,17 +116,17 @@ const styles = StyleSheet.create({
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <AuthProvider>
-        <BusinessProvider>
-          <SubscriptionProvider>
-            <NetworkProvider>
+      <NetworkProvider>
+        <AuthProvider>
+          <BusinessProvider>
+            <SubscriptionProvider>
               <OfflineSyncProvider>
                 <RootLayoutNav />
               </OfflineSyncProvider>
-            </NetworkProvider>
-          </SubscriptionProvider>
-        </BusinessProvider>
-      </AuthProvider>
+            </SubscriptionProvider>
+          </BusinessProvider>
+        </AuthProvider>
+      </NetworkProvider>
     </SafeAreaProvider>
   );
 }

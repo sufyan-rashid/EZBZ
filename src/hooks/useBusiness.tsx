@@ -4,11 +4,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useEffectEvent,
   useState,
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "./useAuth";
+import NetInfo from "@react-native-community/netinfo";
+import { cachedRead } from "../lib/offlineCache";
 import { GranularPermissions } from "../lib/permissions";
 
 const ACTIVE_BUSINESS_KEY = "ezbz_active_business_id";
@@ -62,6 +65,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
   const [needsBusinessPicker, setNeedsBusinessPicker] = useState(false);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadedFromCache, setLoadedFromCache] = useState(false);
 
   async function fetchBusiness() {
     if (!session) {
@@ -74,14 +78,20 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     }
     setLoading(true);
 
-    const { data: rows, error: rowsError } = await supabase
-      .from("business_members")
-      .select(
-        "id, role, permissions, created_at, business:businesses(id, name, category, phone, address, currency, logo_url)",
-      )
-      .eq("user_id", session.user.id)
-      .order("created_at");
-    if (rowsError) console.log("Error fetching business memberships:", rowsError.message);
+    // Opened without internet, the last saved copy keeps the user in their
+    // business instead of treating them as having none (which sent them to
+    // "create a business").
+    const { data: rows, fromCache, error: rowsError } = await cachedRead(`memberships_${session.user.id}`, () =>
+      supabase
+        .from("business_members")
+        .select(
+          "id, role, permissions, created_at, business:businesses(id, name, category, phone, address, currency, logo_url)",
+        )
+        .eq("user_id", session.user.id)
+        .order("created_at"),
+    );
+    if (rowsError) console.log("Error fetching business memberships:", (rowsError as any)?.message ?? rowsError);
+    setLoadedFromCache(fromCache);
 
     const list: Membership[] = ((rows as any[]) ?? []).map((r) => ({
       memberId: r.id,
@@ -108,13 +118,10 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
       setNeedsBusinessPicker(false);
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("is_platform_admin")
-      .eq("id", session.user.id)
-      .maybeSingle();
-    if (profileError) console.log("Error fetching profile:", profileError.message);
-    setIsPlatformAdmin(!!profile?.is_platform_admin);
+    const { data: profile } = await cachedRead(`profile_${session.user.id}`, () =>
+      supabase.from("profiles").select("is_platform_admin").eq("id", session.user.id).maybeSingle(),
+    );
+    setIsPlatformAdmin(!!(profile as { is_platform_admin?: boolean } | null)?.is_platform_admin);
 
     setLoading(false);
   }
@@ -129,6 +136,16 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     fetchBusiness();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session]);
+
+  // Loaded from the offline copy: reload for real once internet is back.
+  const onConnected = useEffectEvent(() => {
+    if (loadedFromCache) fetchBusiness();
+  });
+  useEffect(() => {
+    return NetInfo.addEventListener((state) => {
+      if (state.isConnected !== false) onConnected();
+    });
+  }, []);
 
   const active = useMemo(
     () => memberships.find((m) => m.business.id === activeBusinessId) ?? null,

@@ -59,9 +59,12 @@ export type PendingItem<T> = {
   payload: T;
 };
 
-function genLocalId() {
+// Also sent to the server as the item's client_ref, so a retried sync of an
+// item that already went through returns the original instead of a copy.
+export function newLocalId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
+const genLocalId = newLocalId;
 
 function ordersKey(businessId: string, userId: string) {
   return `ezbz_offline_orders_${businessId}_${userId}`;
@@ -96,12 +99,17 @@ export async function getPendingOrders(businessId: string, userId: string) {
   return readQueue<PendingOrderPayload>(ordersKey(businessId, userId));
 }
 
-export async function addPendingOrder(businessId: string, userId: string, payload: PendingOrderPayload) {
+export async function addPendingOrder(
+  businessId: string,
+  userId: string,
+  payload: PendingOrderPayload,
+  localId: string = genLocalId(),
+) {
   const key = ordersKey(businessId, userId);
   const items = await readQueue<PendingOrderPayload>(key);
   const label = `Offline Sale #${items.length + 1}`;
   const item: PendingItem<PendingOrderPayload> = {
-    local_id: genLocalId(),
+    local_id: localId,
     local_label: label,
     status: "pending",
     created_at: new Date().toISOString(),

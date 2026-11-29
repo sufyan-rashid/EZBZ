@@ -16,6 +16,7 @@ import { generateReturnReceipt, InvoiceFormat } from "../../../../src/lib/invoic
 import { formatQuantity, splitPacks, UnitType } from "../../../../src/lib/units";
 import { formatCurrency } from "../../../../src/lib/currency";
 import { theme } from "../../../../src/lib/theme";
+import { cachedRead } from "../../../../src/lib/offlineCache";
 
 type Product = {
   id: string;
@@ -84,22 +85,21 @@ export default function NewReturn() {
 
   useEffect(() => {
     if (!business) return;
-    supabase
-      .from("customers")
-      .select("id, name")
-      .eq("business_id", business.id)
-      .order("name")
-      .then(({ data }) => setCustomers(data ?? []));
-    supabase
-      .from("products")
-      .select("id, name, selling_price, unit_type, unit, pack_size, pack_price")
-      .eq("business_id", business.id)
-      .eq("is_active", true)
-      .order("name")
-      .then(({ data, error }) => {
-        if (error) console.log("Error fetching products:", error.message);
-        setProducts(data ?? []);
-      });
+    // Saved copies keep the lists usable for offline returns.
+    cachedRead(`customer_names_${business.id}`, () =>
+      supabase.from("customers").select("id, name").eq("business_id", business.id).order("name"),
+    ).then(({ data }) => setCustomers((data as Customer[] | null) ?? []));
+    cachedRead(`return_products_${business.id}`, () =>
+      supabase
+        .from("products")
+        .select("id, name, selling_price, unit_type, unit, pack_size, pack_price")
+        .eq("business_id", business.id)
+        .eq("is_active", true)
+        .order("name"),
+    ).then(({ data, error }) => {
+      if (error) console.log("Error fetching products:", (error as any)?.message ?? error);
+      setProducts((data as Product[] | null) ?? []);
+    });
   }, [business?.id]);
 
   const filteredProducts = products.filter((p) =>
