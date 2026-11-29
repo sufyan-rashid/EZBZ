@@ -2,6 +2,7 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { formatQuantity, UnitType } from "./units";
+import { printHtmlOnWeb } from "./printWeb";
 
 // A4 at 72 DPI (PDF points). Thermal receipts are 80mm wide; height is generous
 // since these are continuous-feed receipts, not fixed-size pages.
@@ -10,7 +11,7 @@ const THERMAL_SIZE = { width: 226, height: 1600 };
 
 async function printOrShare(html: string, size: { width: number; height: number }) {
   if (Platform.OS === "web") {
-    await Print.printAsync({ html });
+    await printHtmlOnWeb(html);
     return;
   }
   try {
