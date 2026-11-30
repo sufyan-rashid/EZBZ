@@ -31,3 +31,16 @@ export type PaymentRow = {
   new_expiry_date: string;
   created_at: string;
 };
+
+export type UserBusiness = { business_id: string; name: string; role: string; joined_at: string };
+
+export type UserRow = {
+  user_id: string;
+  email: string | null;
+  full_name: string | null;
+  created_at: string;
+  last_sign_in_at: string | null;
+  email_confirmed: boolean;
+  is_platform_admin: boolean;
+  businesses: UserBusiness[];
+};

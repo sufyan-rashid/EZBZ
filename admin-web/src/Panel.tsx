@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
-import type { BusinessRow, PaymentRow } from "./lib/types";
+import type { BusinessRow, PaymentRow, UserRow } from "./lib/types";
 import { Overview } from "./views/Overview";
 import { Businesses } from "./views/Businesses";
 import { Payments } from "./views/Payments";
 import { BusinessDrawer } from "./views/BusinessDrawer";
+import { Users } from "./views/Users";
+import { UserDrawer } from "./views/UserDrawer";
 
 const TABS = [
   { key: "overview", label: "Overview" },
   { key: "businesses", label: "Businesses" },
+  { key: "users", label: "Users" },
   { key: "payments", label: "Payments" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
@@ -22,18 +25,21 @@ export function Panel({ email }: { email: string }) {
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [rows, setRows] = useState<BusinessRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [users, setUsers] = useState<UserRow[]>([]);
+  const [openUserId, setOpenUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [overview, paid] = await Promise.all([
+    const [overview, paid, people] = await Promise.all([
       supabase.rpc("admin_business_overview"),
       supabase.rpc("admin_list_subscription_payments", { p_limit: 1000 }),
+      supabase.rpc("admin_list_users"),
     ]);
     setLoading(false);
-    const err = overview.error ?? paid.error;
+    const err = overview.error ?? paid.error ?? people.error;
     if (err) {
       setError(err.message);
       return;
@@ -41,6 +47,7 @@ export function Panel({ email }: { email: string }) {
     setError("");
     setRows((overview.data ?? []) as BusinessRow[]);
     setPayments((paid.data ?? []) as PaymentRow[]);
+    setUsers((people.data ?? []) as UserRow[]);
   }, []);
 
   useEffect(() => {
@@ -54,6 +61,7 @@ export function Panel({ email }: { email: string }) {
   }, []);
 
   const openRow = rows.find((r) => r.business_id === openId) ?? null;
+  const openUser = users.find((u) => u.user_id === openUserId) ?? null;
 
   return (
     <div className="shell">
@@ -80,6 +88,7 @@ export function Panel({ email }: { email: string }) {
         {error && <p className="error banner">Couldn't load data: {error}</p>}
         {tab === "overview" && <Overview rows={rows} payments={payments} onOpen={setOpenId} />}
         {tab === "businesses" && <Businesses rows={rows} onOpen={setOpenId} />}
+        {tab === "users" && <Users users={users} onOpen={setOpenUserId} />}
         {tab === "payments" && <Payments payments={payments} onOpen={setOpenId} />}
       </main>
 
@@ -88,8 +97,26 @@ export function Panel({ email }: { email: string }) {
           key={openRow.business_id}
           row={openRow}
           payments={payments.filter((p) => p.business_id === openRow.business_id)}
+          team={users.filter((u) => u.businesses.some((b) => b.business_id === openRow.business_id))}
+          onOpenUser={(id) => {
+            setOpenId(null);
+            setOpenUserId(id);
+          }}
           onClose={() => setOpenId(null)}
           onSaved={load}
+        />
+      )}
+
+      {openUser && (
+        <UserDrawer
+          key={openUser.user_id}
+          user={openUser}
+          onClose={() => setOpenUserId(null)}
+          onOpenBusiness={(id) => {
+            setOpenUserId(null);
+            setOpenId(id);
+          }}
+          onDeleted={load}
         />
       )}
     </div>

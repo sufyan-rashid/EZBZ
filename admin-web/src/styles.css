@@ -200,3 +200,8 @@ details.drawer-section summary { cursor: pointer; font-weight: 700; font-size: 1
   .table td::before { content: attr(data-label); color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; }
   .table td.num { text-align: right; }
 }
+
+/* Deletes */
+.btn.danger { background: var(--expired); border-color: var(--expired); color: #fff; }
+.danger-zone summary { color: var(--expired); }
+.chip.static { cursor: default; }

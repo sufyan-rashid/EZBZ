@@ -1,0 +1,103 @@
+import { useEffect } from "react";
+import { supabase } from "../lib/supabase";
+import type { UserRow } from "../lib/types";
+import { fmtDate, relDays } from "../lib/format";
+import { DangerZone } from "./DangerZone";
+
+type Props = {
+  user: UserRow;
+  onClose: () => void;
+  onOpenBusiness: (businessId: string) => void;
+  onDeleted: () => Promise<void> | void;
+};
+
+export function UserDrawer({ user, onClose, onOpenBusiness, onDeleted }: Props) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const ownerOf = user.businesses.filter((b) => b.role === "Owner");
+
+  async function remove() {
+    const { error } = await supabase.rpc("admin_delete_user", { p_user_id: user.user_id });
+    if (error) throw new Error(error.message.replace(/^[A-Z_]+:\s*/, ""));
+    onClose();
+    await onDeleted();
+  }
+
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className="drawer" role="dialog" aria-label={user.full_name ?? user.email ?? "User"}>
+        <div className="drawer-head">
+          <div>
+            <h1>{user.full_name || "—"}</h1>
+            <div className="muted">{user.email}</div>
+          </div>
+          <button className="btn ghost" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        <dl className="facts">
+          <div className="fact">
+            <dt>Joined</dt>
+            <dd>
+              {fmtDate(user.created_at)}
+              <div className="muted small">{relDays(user.created_at)}</div>
+            </dd>
+          </div>
+          <div className="fact">
+            <dt>Last login</dt>
+            <dd>
+              {fmtDate(user.last_sign_in_at)}
+              <div className="muted small">{relDays(user.last_sign_in_at)}</div>
+            </dd>
+          </div>
+          <div className="fact">
+            <dt>Email</dt>
+            <dd>{user.email_confirmed ? "Confirmed" : "Not confirmed yet"}</dd>
+          </div>
+          <div className="fact">
+            <dt>Access</dt>
+            <dd>{user.is_platform_admin ? "EZBZ admin" : "App user"}</dd>
+          </div>
+        </dl>
+
+        <section className="drawer-section">
+          <h2>Businesses ({user.businesses.length})</h2>
+          {user.businesses.length === 0 ? (
+            <p className="muted">Not part of any business. They signed up but never created or joined one.</p>
+          ) : (
+            <ul className="list compact">
+              {user.businesses.map((b) => (
+                <li key={b.business_id}>
+                  <button className="list-main" onClick={() => onOpenBusiness(b.business_id)}>
+                    <strong>{b.name}</strong>
+                    <span className="muted">
+                      {b.role} · since {fmtDate(b.joined_at)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {!user.is_platform_admin && (
+          <DangerZone
+            title="Delete user"
+            confirmText={user.email ?? user.user_id}
+            buttonLabel="Delete this user"
+            warning={
+              ownerOf.length > 0
+                ? `They are an owner of ${ownerOf.map((b) => b.name).join(", ")}. If they are the only owner, delete that business first.`
+                : undefined
+            }
+            description="Their login is removed and they are taken off every business. Sales and other records they made stay, without their name. This can't be undone."
+            onConfirm={remove}
+          />
+        )}
+      </aside>
+    </div>
+  );
+}

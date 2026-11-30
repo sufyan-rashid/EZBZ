@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "../lib/supabase";
-import type { BusinessRow, PaymentRow } from "../lib/types";
+import type { BusinessRow, PaymentRow, UserRow } from "../lib/types";
 import { addMonths, effectiveStatus, fmtDate, money, relDays, whatsappLink } from "../lib/format";
 import { StatusBadge } from "./StatusBadge";
+import { DangerZone } from "./DangerZone";
 
 const MONTH_OPTIONS = [1, 3, 6, 12];
 const METHODS = ["JazzCash", "EasyPaisa", "Bank transfer", "Cash", "Other"];
@@ -11,11 +12,13 @@ const EDIT_STATUSES = ["trial", "active", "expired", "cancelled"];
 type Props = {
   row: BusinessRow;
   payments: PaymentRow[];
+  team: UserRow[];
+  onOpenUser: (userId: string) => void;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 };
 
-export function BusinessDrawer({ row, payments, onClose, onSaved }: Props) {
+export function BusinessDrawer({ row, payments, team, onOpenUser, onClose, onSaved }: Props) {
   const status = effectiveStatus(row.status, row.expiry_date);
   const hasSubscription = row.status !== null;
 
@@ -65,6 +68,30 @@ export function BusinessDrawer({ row, payments, onClose, onSaved }: Props) {
         )}
 
         <section className="drawer-section">
+          <h2>Team ({team.length})</h2>
+          {team.length === 0 ? (
+            <p className="muted">No one is linked to this business.</p>
+          ) : (
+            <ul className="list compact">
+              {team.map((u) => {
+                const membership = u.businesses.find((b) => b.business_id === row.business_id);
+                return (
+                  <li key={u.user_id}>
+                    <button className="list-main" onClick={() => onOpenUser(u.user_id)}>
+                      <strong>{u.full_name || u.email}</strong>
+                      <span className="muted">
+                        {membership?.role ?? "—"} · {u.email}
+                        {u.businesses.length > 1 ? ` · in ${u.businesses.length} businesses` : ""}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="drawer-section">
           <h2>Payments</h2>
           {payments.length === 0 ? (
             <p className="muted">No payments recorded.</p>
@@ -85,6 +112,19 @@ export function BusinessDrawer({ row, payments, onClose, onSaved }: Props) {
             </ul>
           )}
         </section>
+
+        <DangerZone
+          title="Delete business"
+          confirmText={row.business_name}
+          buttonLabel="Delete this business"
+          description={`Removes ${row.business_name} and everything in it: products, sales, customers, udhaar, expenses, returns, payments and its subscription. The people in it stay as users. This can't be undone.`}
+          onConfirm={async () => {
+            const { error } = await supabase.rpc("admin_delete_business", { p_business_id: row.business_id });
+            if (error) throw new Error(error.message);
+            onClose();
+            await onSaved();
+          }}
+        />
       </aside>
     </div>
   );
