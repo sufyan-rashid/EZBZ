@@ -1,4 +1,4 @@
-import { Slot, useRouter, useSegments } from "expo-router";
+import { DefaultTheme, Slot, ThemeProvider, useRouter, useSegments } from "expo-router";
 import { useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import { Platform, StyleSheet, View } from "react-native";
@@ -91,17 +91,33 @@ function RootLayoutNav() {
             device's system theme. */}
         <StatusBar style="dark" />
         <OfflineBanner />
-        <Slot />
+        <ThemeProvider value={navigationTheme}>
+          <Slot />
+        </ThemeProvider>
         <AlertHost />
       </View>
     </View>
   );
 }
 
-// The screens are designed for phone width. On a desktop browser they used
-// to stretch edge to edge, so the web app sits in a centered column there.
+// Sign-in and onboarding are designed for phone width, so on a desktop
+// browser they sit in a centered column. Inside the app the shell fills the
+// window like any desktop app, with its own side menu.
 const FRAME_MAX_WIDTH = 640;
-const FRAME_WIDE_MAX_WIDTH = 1320;
+
+// Screens, headers and the gaps beside centered desktop content all use the
+// app palette instead of the navigator defaults.
+const navigationTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: theme.colors.primary,
+    background: theme.colors.background,
+    card: theme.colors.surface,
+    text: theme.colors.text,
+    border: theme.colors.border,
+  },
+};
 
 const styles = StyleSheet.create({
   page: {
@@ -118,7 +134,7 @@ const styles = StyleSheet.create({
       ? { borderLeftWidth: 1, borderRightWidth: 1, borderColor: theme.colors.border }
       : null),
   },
-  frameWide: { maxWidth: FRAME_WIDE_MAX_WIDTH },
+  frameWide: { maxWidth: "100%", borderLeftWidth: 0, borderRightWidth: 0 },
 });
 
 export default function RootLayout() {

@@ -6,6 +6,10 @@ export const theme = {
     surface: "#FFFFFF",
     text: "#0F172A",
     muted: "#64748B",
+    // Secondary text, and a one-step-raised surface for active rows and
+    // segmented controls.
+    textSecondary: "#475569",
+    raised: "#F1F5F9",
     border: "#E2E8F0",
     success: "#16A34A",
     warning: "#D97706",

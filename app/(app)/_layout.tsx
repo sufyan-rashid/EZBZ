@@ -6,6 +6,7 @@ import { useSubscription } from "../../src/hooks/useSubscription";
 import { can } from "../../src/lib/permissions";
 import { theme } from "../../src/lib/theme";
 import { useIsDesktop } from "../../src/hooks/useIsDesktop";
+import { DesktopSidebar } from "../../src/components/desktop-sidebar";
 
 export default function AppLayout() {
   const { isActive, loading } = useSubscription();
@@ -29,20 +30,14 @@ export default function AppLayout() {
 
   return (
     <Tabs
+      tabBar={isDesktop ? (props) => <DesktopSidebar {...props} /> : undefined}
       screenOptions={{
         headerShown: false,
         // Leaving a tab resets it, so coming back to Orders/Customers/Products
         // shows the list instead of whichever record was open last.
         popToTopOnBlur: true,
         // Wide screens get a side menu instead of the phone-style bottom tabs.
-        ...(isDesktop
-          ? {
-              tabBarPosition: "left" as const,
-              tabBarLabelPosition: "beside-icon" as const,
-              tabBarStyle: { width: 200, paddingTop: theme.spacing.lg },
-              tabBarItemStyle: { justifyContent: "flex-start" as const, paddingHorizontal: theme.spacing.md, maxHeight: 48 },
-            }
-          : null),
+        ...(isDesktop ? { tabBarPosition: "left" as const } : null),
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.muted,
       }}

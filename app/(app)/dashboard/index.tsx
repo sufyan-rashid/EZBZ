@@ -1,6 +1,7 @@
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useState, type ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
@@ -10,6 +11,7 @@ import { can } from "../../../src/lib/permissions";
 import { formatCurrency } from "../../../src/lib/currency";
 import { PAYMENT_METHOD_LABELS } from "../../../src/lib/invoice";
 import { theme } from "../../../src/lib/theme";
+import { monoFont, tabularNums } from "../../../src/lib/fonts";
 import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
 
 type Stats = {
@@ -35,6 +37,19 @@ type RecentOrder = {
   total: number;
   customers: { name: string } | null;
 };
+
+// Web's Pressable reports hover too; React Native's types only know `pressed`.
+type PressState = { pressed: boolean; hovered?: boolean };
+
+function localDateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function compactAmount(value: number) {
+  if (value >= 100000) return `${Math.round(value / 1000)}k`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  return String(Math.round(value));
+}
 
 export default function Dashboard() {
   const insets = useSafeAreaInsets();
@@ -103,8 +118,6 @@ export default function Dashboard() {
     }, [load]),
   );
 
-  const maxChartValue = Math.max(...chartData.map((d) => Number(d.total)), 1);
-
   if (!can(permissions, "dashboard", "view")) {
     return (
       <View style={styles.centered}>
@@ -115,313 +128,496 @@ export default function Dashboard() {
     );
   }
 
-  return (
-    <ScrollView
-      contentContainerStyle={[
-        styles.container,
-        { paddingTop: insets.top + theme.spacing.lg },
-        isDesktop && styles.desktopContainer,
-      ]}
-    >
-      <Text style={styles.greeting}>Hi, {business?.name ?? "there"} 👋</Text>
+  const go = (href: Href) => router.push(href, { withAnchor: true });
+  const today = new Date();
+  const todayKey = localDateKey(today);
+  const dateLabel = today.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
+  // ---- Notices -------------------------------------------------------------
+
+  const pendingParts: string[] = [];
+  if (pendingOrderCount > 0) pendingParts.push(`${pendingOrderCount} sale${pendingOrderCount === 1 ? "" : "s"}`);
+  if (pendingReturnCount > 0) pendingParts.push(`${pendingReturnCount} return${pendingReturnCount === 1 ? "" : "s"}`);
+  if (pendingCustomerCount > 0)
+    pendingParts.push(`${pendingCustomerCount} customer${pendingCustomerCount === 1 ? "" : "s"}`);
+  if (pendingPaymentCount > 0)
+    pendingParts.push(`${pendingPaymentCount} payment${pendingPaymentCount === 1 ? "" : "s"}`);
+  const pendingLabel =
+    pendingParts.length <= 1
+      ? pendingParts[0]
+      : `${pendingParts.slice(0, -1).join(", ")} and ${pendingParts[pendingParts.length - 1]}`;
+
+  const notices = (
+    <>
       {!isConnected && (
-        <View style={styles.offlineModeBanner}>
-          <Text style={styles.offlineModeBannerText}>
-            📴 You&apos;re offline — sales and returns are being saved on this device and will sync automatically.
-          </Text>
-        </View>
+        <Notice
+          icon="cloud-offline-outline"
+          color={theme.colors.muted}
+          text="You're offline. Sales and returns are saved on this device and sync automatically"
+        />
       )}
-
-      {(() => {
-        const parts: string[] = [];
-        if (pendingOrderCount > 0) parts.push(`${pendingOrderCount} sale${pendingOrderCount === 1 ? "" : "s"}`);
-        if (pendingReturnCount > 0) parts.push(`${pendingReturnCount} return${pendingReturnCount === 1 ? "" : "s"}`);
-        if (pendingCustomerCount > 0)
-          parts.push(`${pendingCustomerCount} customer${pendingCustomerCount === 1 ? "" : "s"}`);
-        if (pendingPaymentCount > 0)
-          parts.push(`${pendingPaymentCount} payment${pendingPaymentCount === 1 ? "" : "s"}`);
-        if (parts.length === 0) return null;
-        const label =
-          parts.length === 1
-            ? parts[0]
-            : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-        const totalCount = pendingOrderCount + pendingReturnCount + pendingCustomerCount + pendingPaymentCount;
-        return (
-          <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync", { withAnchor: true })}>
-            <Text style={styles.pendingBannerText}>
-              ⏳ {label} waiting to sync
-              {pendingOrderTotal > 0 ? ` (~${formatCurrency(pendingOrderTotal)})` : ""} — today&apos;s numbers below
-              don&apos;t include {totalCount === 1 ? "it" : "them"} yet. Tap to review.
-            </Text>
-          </Pressable>
-        );
-      })()}
-
+      {pendingLabel && (
+        <Notice
+          icon="sync-outline"
+          color={theme.colors.secondary}
+          text={`${pendingLabel} waiting to sync${pendingOrderTotal > 0 ? ` (~${formatCurrency(pendingOrderTotal)})` : ""}. Today's numbers don't include them yet`}
+          action="Review"
+          onPress={() => go("/(app)/more/pending-sync")}
+        />
+      )}
       {lowStockCount > 0 && (
-        <Pressable style={styles.lowStockBanner} onPress={() => router.push("/(app)/products")}>
-          <Text style={styles.lowStockBannerText}>
-            ⚠ {lowStockCount} product{lowStockCount === 1 ? " is" : "s are"} low or out of stock
-          </Text>
-        </Pressable>
+        <Notice
+          icon="alert-circle-outline"
+          color={theme.colors.warning}
+          text={`${lowStockCount} product${lowStockCount === 1 ? " is" : "s are"} low or out of stock`}
+          action="View"
+          onPress={() => router.push("/(app)/products")}
+        />
       )}
+    </>
+  );
 
-      <View style={[styles.statsGrid, isDesktop && styles.statsGridDesktop]}>
-        <Pressable
-          style={[styles.statCard, isDesktop && styles.statCardDesktop]}
-          onPress={() => canViewOrders && router.push("/(app)/orders")}
-        >
-          <Text style={styles.statValue}>{formatCurrency(stats?.today_sales ?? 0)}</Text>
-          <Text style={styles.statLabel}>Today&apos;s Sales</Text>
-          {todayReturns > 0 && (
-            <Text style={styles.statSub}>
-              Net after returns: {formatCurrency((stats?.today_sales ?? 0) - todayReturns)}
-            </Text>
-          )}
-        </Pressable>
-        <Pressable
-          style={[styles.statCard, isDesktop && styles.statCardDesktop]}
-          onPress={() => can(permissions, "returns", "view") && router.push("/(app)/more/returns", { withAnchor: true })}
-        >
-          <Text style={[styles.statValue, todayReturns > 0 && { color: theme.colors.error }]}>
-            {formatCurrency(todayReturns)}
-          </Text>
-          <Text style={styles.statLabel}>Today&apos;s Returns</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.statCard, isDesktop && styles.statCardDesktop]}
-          onPress={() => canViewOrders && router.push("/(app)/orders")}
-        >
-          <Text style={styles.statValue}>{stats?.today_orders ?? 0}</Text>
-          <Text style={styles.statLabel}>Today&apos;s Orders</Text>
-        </Pressable>
-        {canSeeFinancials && (
-          <>
-            <Pressable
-              style={[styles.statCard, isDesktop && styles.statCardDesktop]}
-              onPress={() => can(permissions, "expenses", "view") && router.push("/(app)/more/expenses", { withAnchor: true })}
-            >
-              <Text style={styles.statValue}>{formatCurrency(stats?.today_expenses ?? 0)}</Text>
-              <Text style={styles.statLabel}>Today&apos;s Expenses</Text>
-            </Pressable>
-            <Pressable style={[styles.statCard, isDesktop && styles.statCardDesktop]} onPress={() => router.push("/(app)/more/reports", { withAnchor: true })}>
-              <Text
-                style={[
-                  styles.statValue,
-                  {
-                    color:
-                      (stats?.today_profit ?? 0) >= 0
-                        ? theme.colors.success
-                        : theme.colors.error,
-                  },
-                ]}
-              >
-                {formatCurrency(stats?.today_profit ?? 0)}
-              </Text>
-              <Text style={styles.statLabel}>Today&apos;s Profit</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.statCard, isDesktop && styles.statCardDesktop]}
-              onPress={() => can(permissions, "customers", "view") && router.push("/(app)/customers")}
-            >
-              <Text
-                style={[
-                  styles.statValue,
-                  {
-                    color:
-                      (stats?.total_outstanding ?? 0) > 0
-                        ? theme.colors.warning
-                        : theme.colors.text,
-                  },
-                ]}
-              >
-                {formatCurrency(stats?.total_outstanding ?? 0)}
-              </Text>
-              <Text style={styles.statLabel}>Outstanding Receivables</Text>
-            </Pressable>
-          </>
-        )}
-      </View>
+  // ---- Figures -------------------------------------------------------------
 
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Sales Overview</Text>
-        <View style={styles.toggleRow}>
-          <Pressable
-            onPress={() => setChartDays(7)}
-            style={[
-              styles.toggleButton,
-              chartDays === 7 && styles.toggleButtonActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                chartDays === 7 && styles.toggleTextActive,
-              ]}
+  const profit = Number(stats?.today_profit ?? 0);
+  const statSales = (
+    <Stat
+      key="sales"
+      label="Sales"
+      value={formatCurrency(stats?.today_sales ?? 0)}
+      sub={todayReturns > 0 ? `${formatCurrency((stats?.today_sales ?? 0) - todayReturns)} after returns` : undefined}
+      onPress={canViewOrders ? () => router.push("/(app)/orders") : undefined}
+    />
+  );
+  const statReturns = (
+    <Stat
+      key="returns"
+      label="Returns"
+      value={formatCurrency(todayReturns)}
+      onPress={can(permissions, "returns", "view") ? () => go("/(app)/more/returns") : undefined}
+    />
+  );
+  const statOrders = (
+    <Stat
+      key="orders"
+      label="Orders"
+      value={String(stats?.today_orders ?? 0)}
+      onPress={canViewOrders ? () => router.push("/(app)/orders") : undefined}
+    />
+  );
+  const statExpenses = (
+    <Stat
+      key="expenses"
+      label="Expenses"
+      value={formatCurrency(stats?.today_expenses ?? 0)}
+      onPress={can(permissions, "expenses", "view") ? () => go("/(app)/more/expenses") : undefined}
+    />
+  );
+  const statProfit = (
+    <Stat
+      key="profit"
+      label="Profit"
+      value={formatCurrency(profit)}
+      valueColor={profit > 0 ? theme.colors.success : profit < 0 ? theme.colors.error : undefined}
+      onPress={() => go("/(app)/more/reports")}
+    />
+  );
+  const statReceivables = (
+    <Stat
+      key="receivables"
+      label="Receivables"
+      value={formatCurrency(stats?.total_outstanding ?? 0)}
+      sub="Owed by customers, all time"
+      onPress={can(permissions, "customers", "view") ? () => router.push("/(app)/customers") : undefined}
+    />
+  );
+
+  // ---- Sales chart ---------------------------------------------------------
+
+  const totals = chartData.map((d) => Number(d.total));
+  const maxChartValue = Math.max(...totals, 1);
+  const periodTotal = totals.reduce((sum, v) => sum + v, 0);
+  const plotHeight = isDesktop ? 200 : 120;
+  const chartCard = (
+    <Card style={isDesktop ? styles.flex2 : undefined}>
+      <View style={styles.chartHeader}>
+        <View style={styles.shrink}>
+          <Text style={styles.cardTitle}>Sales</Text>
+          <Text style={[styles.chartTotal, tabularNums]}>{formatCurrency(periodTotal)}</Text>
+          <Text style={styles.caption}>Last {chartDays} days</Text>
+        </View>
+        <View style={styles.segmented}>
+          {([7, 30] as const).map((days) => (
+            <Pressable
+              key={days}
+              onPress={() => setChartDays(days)}
+              style={[styles.segment, chartDays === days && styles.segmentActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: chartDays === days }}
             >
-              7 Days
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setChartDays(30)}
-            style={[
-              styles.toggleButton,
-              chartDays === 30 && styles.toggleButtonActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                chartDays === 30 && styles.toggleTextActive,
-              ]}
-            >
-              30 Days
-            </Text>
-          </Pressable>
+              <Text style={[styles.segmentText, chartDays === days && styles.segmentTextActive]}>{days} days</Text>
+            </Pressable>
+          ))}
         </View>
       </View>
-      <View style={styles.chart}>
-        {chartData.map((d) => {
-          const now = new Date();
-          const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-          const isToday = d.day === todayLocal;
-          const dayLabel = new Date(d.day + "T00:00:00").toLocaleDateString(undefined, {
-            weekday: "short",
-          });
-          return (
-            <View key={d.day} style={styles.chartBarWrapper}>
-              {chartDays === 7 && Number(d.total) > 0 && (
-                <Text style={styles.chartValue} numberOfLines={1}>
-                  {Number(d.total) >= 1000 ? `${(Number(d.total) / 1000).toFixed(1)}k` : Number(d.total)}
-                </Text>
-              )}
-              <View
-                style={[
-                  styles.chartBar,
-                  isToday && styles.chartBarToday,
-                  { height: Math.max((Number(d.total) / maxChartValue) * 80, 2) },
-                ]}
-              />
-              {chartDays === 7 && (
-                <Text style={[styles.chartDayLabel, isToday && styles.chartDayLabelToday]}>
-                  {dayLabel}
-                </Text>
-              )}
-            </View>
-          );
-        })}
-      </View>
 
-      <Text style={styles.sectionTitle}>Today&apos;s Collection by Method</Text>
-      <View style={styles.card}>
-        {Object.keys(stats?.payment_breakdown ?? {}).length === 0 ? (
-          <Text style={styles.empty}>No sales yet today.</Text>
-        ) : (
-          Object.entries(stats?.payment_breakdown ?? {}).map(
-            ([method, amount]) => (
-              <View key={method} style={styles.listRow}>
-                <Text style={styles.listRowText}>
-                  {PAYMENT_METHOD_LABELS[method] ?? method}
+      <View style={styles.chartBody}>
+        <View style={[styles.gridLine, { top: 0 }]} />
+        <View style={[styles.gridLine, { top: plotHeight / 2 }]} />
+        <View style={[styles.gridLine, { top: plotHeight }]} />
+        {maxChartValue > 1 && <Text style={styles.gridLabel}>{compactAmount(maxChartValue)}</Text>}
+        <View style={styles.chartColumns}>
+          {chartData.map((d, i) => {
+            const value = Number(d.total);
+            const isToday = d.day === todayKey;
+            const showLabel = chartDays === 7 || isToday || (chartData.length - 1 - i) % 5 === 0;
+            const date = new Date(d.day + "T00:00:00");
+            const dayLabel =
+              chartDays === 7
+                ? date.toLocaleDateString(undefined, { weekday: "short" })
+                : String(date.getDate());
+            return (
+              <View key={d.day} style={styles.chartColumn}>
+                <View style={[styles.plot, { height: plotHeight }]}>
+                  {chartDays === 7 && value > 0 && (
+                    <Text style={[styles.barValue, isToday && styles.barValueToday]} numberOfLines={1}>
+                      {compactAmount(value)}
+                    </Text>
+                  )}
+                  <View
+                    style={[
+                      styles.bar,
+                      chartDays === 30 && styles.barNarrow,
+                      isToday && styles.barToday,
+                      value === 0 && styles.barEmpty,
+                      { height: Math.max((value / maxChartValue) * (plotHeight - 20), 2) },
+                    ]}
+                  />
+                </View>
+                <Text style={[styles.dayLabel, isToday && styles.dayLabelToday]} numberOfLines={1}>
+                  {showLabel ? (isToday ? "Today" : dayLabel) : " "}
                 </Text>
-                <Text style={styles.listRowText}>{formatCurrency(amount as number)}</Text>
               </View>
-            ),
-          )
-        )}
-        {Object.keys(stats?.payment_breakdown ?? {}).length > 0 && (
-          <Text style={styles.breakdownHint}>Money received minus refunds paid out today.</Text>
-        )}
+            );
+          })}
+        </View>
       </View>
+    </Card>
+  );
 
-      <Text style={styles.sectionTitle}>Low Stock Products</Text>
-      {lowStock.length === 0 ? (
-        <Text style={styles.empty}>Nothing low on stock right now.</Text>
+  // ---- Lists ---------------------------------------------------------------
+
+  const breakdown = Object.entries(stats?.payment_breakdown ?? {});
+  const collectionCard = (
+    <Card title="Collected today">
+      {breakdown.length === 0 ? (
+        <Text style={styles.empty}>No sales yet today</Text>
       ) : (
-        lowStock.map((p) => (
-          <View key={p.id} style={styles.listRow}>
-            <Text style={styles.listRowText}>{p.name}</Text>
-            <Text style={styles.listRowWarning}>{p.stock_quantity} left</Text>
+        <>
+          {breakdown.map(([method, amount], i) => (
+            <View key={method} style={[styles.row, i === breakdown.length - 1 && styles.rowLast]}>
+              <Text style={styles.rowText}>{PAYMENT_METHOD_LABELS[method] ?? method}</Text>
+              <Text style={[styles.rowAmount, tabularNums]}>{formatCurrency(amount as number)}</Text>
+            </View>
+          ))}
+          <Text style={styles.footnote}>Money received minus refunds paid out today</Text>
+        </>
+      )}
+    </Card>
+  );
+
+  const lowStockCard = (
+    <Card
+      title="Low stock"
+      action={lowStockCount > lowStock.length ? `View all ${lowStockCount}` : undefined}
+      onAction={() => router.push("/(app)/products")}
+    >
+      {lowStock.length === 0 ? (
+        <Text style={styles.empty}>Nothing low on stock right now</Text>
+      ) : (
+        lowStock.map((p, i) => (
+          <View key={p.id} style={[styles.row, i === lowStock.length - 1 && styles.rowLast]}>
+            <Text style={[styles.rowText, styles.shrink]} numberOfLines={1}>
+              {p.name}
+            </Text>
+            <Text
+              style={[
+                styles.rowMeta,
+                tabularNums,
+                { color: p.stock_quantity <= 0 ? theme.colors.error : theme.colors.warning },
+              ]}
+            >
+              {p.stock_quantity <= 0 ? "Out of stock" : `${p.stock_quantity} left`}
+            </Text>
           </View>
         ))
       )}
+    </Card>
+  );
 
-      {canViewOrders && (
-        <>
-          <Text style={styles.sectionTitle}>Recent Orders</Text>
-          {recentOrders.length === 0 ? (
-            <Text style={styles.empty}>No orders yet.</Text>
-          ) : (
-            recentOrders.map((o) => (
-              <Pressable
-                key={o.id}
-                style={styles.listRow}
-                onPress={() => router.push(`/(app)/orders/${o.id}`, { withAnchor: true })}
+  const recentCard = canViewOrders ? (
+    <Card
+      title="Recent orders"
+      action={recentOrders.length > 0 ? "View all" : undefined}
+      onAction={() => router.push("/(app)/orders")}
+      style={isDesktop ? styles.flex2 : undefined}
+    >
+      {recentOrders.length === 0 ? (
+        <Text style={styles.empty}>No orders yet</Text>
+      ) : (
+        recentOrders.map((o, i) => (
+          <Pressable
+            key={o.id}
+            onPress={() => go(`/(app)/orders/${o.id}`)}
+            style={(s) => [
+              styles.row,
+              styles.orderRow,
+              i === recentOrders.length - 1 && styles.rowLast,
+              (s as PressState).hovered && styles.rowHover,
+            ]}
+          >
+            <View style={styles.shrink}>
+              <Text style={styles.rowText} numberOfLines={1}>
+                {o.customers?.name ?? "Walk-in"}
+              </Text>
+              <Text style={styles.orderNumber}>{o.order_number}</Text>
+            </View>
+            <View style={styles.alignEnd}>
+              <Text
+                style={[
+                  styles.rowAmount,
+                  tabularNums,
+                  o.status === "cancelled" && styles.amountCancelled,
+                ]}
               >
-                <Text style={styles.listRowText}>
-                  {o.order_number} — {o.customers?.name ?? "Walk-in"}
-                </Text>
-                <Text style={styles.listRowText}>{formatCurrency(o.total)}</Text>
-              </Pressable>
-            ))
-          )}
-        </>
+                {formatCurrency(o.total)}
+              </Text>
+              {o.status !== "completed" && (
+                <Text style={styles.orderStatus}>{o.status.charAt(0).toUpperCase() + o.status.slice(1)}</Text>
+              )}
+            </View>
+          </Pressable>
+        ))
       )}
+    </Card>
+  ) : null;
 
-      {(canAddOrder || canAddProduct || canAddCustomer || canAddExpense || canAddReturn) && (
+  // On a phone "New sale" sits in the header; on desktop it lives in the side menu.
+  type QuickAction = { icon: keyof typeof Ionicons.glyphMap; label: string; href: Href; allowed: boolean };
+  const quickActions = (
+    [
+      { icon: "pricetag-outline", label: "Add product", href: "/(app)/products/new", allowed: canAddProduct },
+      { icon: "person-add-outline", label: "Add customer", href: "/(app)/customers/new", allowed: canAddCustomer },
+      { icon: "wallet-outline", label: "Add expense", href: "/(app)/more/expenses/new", allowed: canAddExpense },
+      { icon: "return-down-back-outline", label: "Record return", href: "/(app)/more/returns/new", allowed: canAddReturn },
+    ] satisfies QuickAction[]
+  ).filter((a) => a.allowed);
+
+  const quickActionsBlock =
+    quickActions.length > 0 ? (
+      <View>
+        <Text style={styles.sectionLabel}>Quick actions</Text>
+        <View style={[styles.actions, isDesktop && styles.actionsDesktop]}>
+          {quickActions.map((a) => (
+            <Pressable
+              key={a.label}
+              onPress={() => go(a.href)}
+              style={(s) => [
+                styles.action,
+                !isDesktop && styles.actionMobile,
+                (s as PressState).hovered && styles.actionHover,
+                s.pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name={a.icon} size={16} color={theme.colors.textSecondary} />
+              <Text style={styles.actionText}>{a.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    ) : null;
+
+  // ---- Page ----------------------------------------------------------------
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.shrink}>
+        <Text style={[styles.title, isDesktop && styles.titleDesktop]}>Today</Text>
+        <Text style={styles.subtitle} numberOfLines={1}>
+          {business?.name ? `${business.name} · ` : ""}
+          {dateLabel}
+        </Text>
+      </View>
+      {!isDesktop && canAddOrder && (
+        <Pressable
+          style={({ pressed }) => [styles.newSale, pressed && styles.pressed]}
+          onPress={() => go("/(app)/orders/new")}
+          accessibilityRole="button"
+        >
+          <Ionicons name="add" size={18} color="#fff" />
+          <Text style={styles.newSaleText}>New sale</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.container,
+        { paddingTop: insets.top + (isDesktop ? 32 : 20) },
+        isDesktop && styles.containerDesktop,
+      ]}
+    >
+      {header}
+      {notices}
+
+      {isDesktop ? (
         <>
-          <Text style={styles.sectionTitle}>Quick Actions</Text>
-          <View style={styles.quickActions}>
-            {canAddOrder && (
-              <Pressable
-                style={styles.quickAction}
-                onPress={() => router.push("/(app)/orders/new", { withAnchor: true })}
-              >
-                <Text style={styles.quickActionText}>+ Order</Text>
-              </Pressable>
-            )}
-            {canAddProduct && (
-              <Pressable
-                style={styles.quickAction}
-                onPress={() => router.push("/(app)/products/new", { withAnchor: true })}
-              >
-                <Text style={styles.quickActionText}>+ Product</Text>
-              </Pressable>
-            )}
-            {canAddCustomer && (
-              <Pressable
-                style={styles.quickAction}
-                onPress={() => router.push("/(app)/customers/new", { withAnchor: true })}
-              >
-                <Text style={styles.quickActionText}>+ Customer</Text>
-              </Pressable>
-            )}
-            {canAddExpense && (
-              <Pressable
-                style={styles.quickAction}
-                onPress={() => router.push("/(app)/more/expenses/new", { withAnchor: true })}
-              >
-                <Text style={styles.quickActionText}>+ Expense</Text>
-              </Pressable>
-            )}
-            {canAddReturn && (
-              <Pressable
-                style={styles.quickAction}
-                onPress={() => router.push("/(app)/more/returns/new", { withAnchor: true })}
-              >
-                <Text style={styles.quickActionText}>+ Return</Text>
-              </Pressable>
+          <View style={styles.rowDesktop}>
+            {statSales}
+            {statOrders}
+            {statReturns}
+            {canSeeFinancials && statExpenses}
+          </View>
+          <View style={styles.rowDesktop}>
+            {chartCard}
+            {canSeeFinancials && (
+              <View style={styles.sideColumn}>
+                {statProfit}
+                {statReceivables}
+              </View>
             )}
           </View>
+          <View style={[styles.rowDesktop, styles.alignStart]}>
+            {recentCard}
+            <View style={styles.sideColumn}>
+              {collectionCard}
+              {lowStockCard}
+            </View>
+          </View>
+          {quickActionsBlock}
+        </>
+      ) : (
+        <>
+          <View style={styles.statGrid}>
+            {statSales}
+            {statReturns}
+            {statOrders}
+            {canSeeFinancials && [statExpenses, statProfit, statReceivables]}
+          </View>
+          {chartCard}
+          {collectionCard}
+          {lowStockCard}
+          {recentCard}
+          {quickActionsBlock}
         </>
       )}
     </ScrollView>
   );
 }
 
+// ---- Pieces ----------------------------------------------------------------
+
+function Card({
+  title,
+  action,
+  onAction,
+  style,
+  children,
+}: {
+  title?: string;
+  action?: string;
+  onAction?: () => void;
+  style?: ViewStyle;
+  children: ReactNode;
+}) {
+  return (
+    <View style={[styles.card, style]}>
+      {(title || action) && (
+        <View style={styles.cardHeader}>
+          {title ? <Text style={styles.cardTitle}>{title}</Text> : <View />}
+          {action && (
+            <Pressable onPress={onAction} hitSlop={8}>
+              <Text style={styles.cardAction}>{action}</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+      {children}
+    </View>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  sub,
+  valueColor,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  valueColor?: string;
+  onPress?: () => void;
+}) {
+  // Desktop rows share the width evenly; phones use a two-column grid.
+  const isDesktop = useIsDesktop();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={(s) => [styles.card, styles.stat, isDesktop && styles.statFill, (s as PressState).hovered && styles.cardHover]}
+    >
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={[styles.statValue, tabularNums, valueColor ? { color: valueColor } : null]} numberOfLines={1}>
+        {value}
+      </Text>
+      {sub && <Text style={styles.caption}>{sub}</Text>}
+    </Pressable>
+  );
+}
+
+function Notice({
+  icon,
+  color,
+  text,
+  action,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  color: string;
+  text: string;
+  action?: string;
+  onPress?: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={(s) => [styles.notice, (s as PressState).hovered && styles.cardHover]}
+    >
+      <Ionicons name={icon} size={18} color={color} />
+      <Text style={styles.noticeText}>{text}</Text>
+      {action && <Text style={styles.cardAction}>{action}</Text>}
+    </Pressable>
+  );
+}
+
+const CARD_RADIUS = 12;
+
 const styles = StyleSheet.create({
-  container: {
-    padding: theme.spacing.lg,
-    backgroundColor: theme.colors.background,
+  screen: { flex: 1, backgroundColor: theme.colors.background },
+  container: { padding: 16, paddingBottom: 32, gap: 12 },
+  containerDesktop: {
+    paddingHorizontal: 32,
+    paddingBottom: 48,
+    gap: 16,
+    width: "100%",
+    maxWidth: 1360,
+    alignSelf: "center",
   },
   centered: {
     flex: 1,
@@ -430,141 +626,156 @@ const styles = StyleSheet.create({
     padding: theme.spacing.lg,
     backgroundColor: theme.colors.background,
   },
-  greeting: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: theme.colors.text,
-    marginBottom: theme.spacing.lg,
-  },
-  offlineModeBanner: {
-    backgroundColor: theme.colors.muted,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-  },
-  offlineModeBannerText: { color: "#fff", fontWeight: "600", textAlign: "center", fontSize: 12 },
-  pendingBanner: {
-    backgroundColor: theme.colors.secondary,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-  },
-  pendingBannerText: { color: "#fff", fontWeight: "600", textAlign: "center", fontSize: 12 },
-  lowStockBanner: {
-    backgroundColor: theme.colors.warning,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-  },
-  lowStockBannerText: { color: "#fff", fontWeight: "700", textAlign: "center" },
-  statsGrid: {
+  shrink: { flexShrink: 1, minWidth: 0 },
+  alignEnd: { alignItems: "flex-end" },
+  alignStart: { alignItems: "flex-start" },
+  flex2: { flex: 2, minWidth: 0 },
+  pressed: { transform: [{ scale: 0.98 }] },
+
+  // Header
+  header: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    marginBottom: theme.spacing.lg,
-  },
-  // Desktop: a centered, wider page with four stat cards per row.
-  desktopContainer: { width: "100%", maxWidth: 1100, alignSelf: "center" },
-  statsGridDesktop: { justifyContent: "flex-start" },
-  statCardDesktop: { width: "23.5%", marginRight: "1.5%" },
-  statCard: {
-    width: "48%",
-    minHeight: 72,
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-    justifyContent: "center",
-  },
-  statValue: { fontSize: 20, fontWeight: "700", color: theme.colors.text },
-  statLabel: { fontSize: 12, color: theme.colors.muted, marginTop: 2 },
-  statSub: { fontSize: 11, color: theme.colors.muted, marginTop: 4 },
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginTop: theme.spacing.md,
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 8,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: theme.colors.text,
-    marginTop: theme.spacing.lg,
-    marginBottom: theme.spacing.sm,
-  },
-  toggleRow: { flexDirection: "row" },
-  toggleButton: {
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 4,
-    borderRadius: theme.radius.sm,
-    marginLeft: theme.spacing.xs,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  toggleButtonActive: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  toggleText: { fontSize: 12, color: theme.colors.text },
-  toggleTextActive: { color: "#fff" },
-  chart: {
+  title: { fontSize: 24, fontWeight: "600", color: theme.colors.text },
+  titleDesktop: { fontSize: 28 },
+  subtitle: { fontSize: 14, color: theme.colors.muted, marginTop: 4 },
+  newSale: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    height: 120,
+    alignItems: "center",
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    backgroundColor: theme.colors.primary,
+  },
+  newSaleText: { color: "#fff", fontSize: 14, fontWeight: "500" },
+
+  // Notices
+  notice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    padding: theme.spacing.sm,
+    borderRadius: 10,
   },
-  chartBarWrapper: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "flex-end",
-    height: 100,
-  },
-  chartValue: { fontSize: 9, color: theme.colors.muted, marginBottom: 2 },
-  chartBar: {
-    width: "60%",
-    backgroundColor: theme.colors.primary,
-    borderRadius: 2,
-  },
-  chartBarToday: { backgroundColor: theme.colors.success },
-  chartDayLabel: { fontSize: 9, color: theme.colors.muted, marginTop: 4 },
-  chartDayLabelToday: { color: theme.colors.success, fontWeight: "700" },
+  noticeText: { flex: 1, fontSize: 14, color: theme.colors.text },
+
+  // Cards
   card: {
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
+    borderRadius: CARD_RADIUS,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    padding: theme.spacing.md,
+    padding: 16,
   },
-  empty: { color: theme.colors.muted },
-  listRow: {
+  cardHover: { borderColor: "#CBD5E1" },
+  cardHeader: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: theme.spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  listRowText: { color: theme.colors.text },
-  breakdownHint: { color: theme.colors.muted, fontSize: 11, marginTop: theme.spacing.xs },
-  listRowWarning: { color: theme.colors.warning, fontWeight: "600" },
-  quickActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-  },
-  quickAction: {
-    width: "48%",
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing.md,
     alignItems: "center",
-    marginBottom: theme.spacing.sm,
+    justifyContent: "space-between",
+    marginBottom: 8,
   },
-  quickActionText: { color: "#fff", fontWeight: "600" },
+  cardTitle: { fontSize: 15, fontWeight: "600", color: theme.colors.text },
+  cardAction: { fontSize: 13, fontWeight: "500", color: theme.colors.primary },
+  caption: { fontSize: 12, color: theme.colors.muted, marginTop: 4 },
+  empty: { fontSize: 14, color: theme.colors.muted, paddingVertical: 8 },
+  footnote: { fontSize: 12, color: theme.colors.muted, marginTop: 12 },
+
+  // Stats
+  statGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12 },
+  stat: { width: "48.5%", minHeight: 88, justifyContent: "center" },
+  statFill: { width: "auto", flex: 1 },
+  statLabel: { fontSize: 13, color: theme.colors.muted },
+  statValue: { fontSize: 22, fontWeight: "600", color: theme.colors.text, marginTop: 6 },
+
+  // Desktop grid
+  rowDesktop: { flexDirection: "row", gap: 16, alignItems: "stretch" },
+  sideColumn: { flex: 1, minWidth: 0, gap: 16 },
+
+  // Chart
+  chartHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 },
+  chartTotal: { fontSize: 22, fontWeight: "600", color: theme.colors.text, marginTop: 6 },
+  segmented: {
+    flexDirection: "row",
+    padding: 2,
+    borderRadius: 8,
+    backgroundColor: theme.colors.raised,
+  },
+  segment: { paddingHorizontal: 12, height: 28, justifyContent: "center", borderRadius: 6 },
+  segmentActive: {
+    backgroundColor: theme.colors.surface,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  segmentText: { fontSize: 13, color: theme.colors.muted },
+  segmentTextActive: { color: theme.colors.text, fontWeight: "500" },
+  chartBody: { marginTop: 20 },
+  gridLine: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: theme.colors.raised },
+  gridLabel: { position: "absolute", top: 4, left: 0, fontSize: 11, color: theme.colors.muted, fontFamily: monoFont },
+  chartColumns: { flexDirection: "row" },
+  chartColumn: { flex: 1, alignItems: "center", minWidth: 0 },
+  plot: { width: "100%", alignItems: "center", justifyContent: "flex-end" },
+  bar: {
+    width: "56%",
+    maxWidth: 48,
+    backgroundColor: "#CBD5E1",
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
+  },
+  barNarrow: { width: "64%", borderTopLeftRadius: 2, borderTopRightRadius: 2 },
+  barToday: { backgroundColor: theme.colors.primary },
+  barEmpty: { backgroundColor: theme.colors.border },
+  barValue: { fontSize: 11, color: theme.colors.muted, marginBottom: 4, fontFamily: monoFont },
+  barValueToday: { color: theme.colors.text },
+  dayLabel: { fontSize: 11, color: theme.colors.muted, marginTop: 8 },
+  dayLabelToday: { color: theme.colors.primary, fontWeight: "500" },
+
+  // Rows
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.raised,
+  },
+  rowLast: { borderBottomWidth: 0 },
+  rowHover: { backgroundColor: theme.colors.background },
+  orderRow: { marginHorizontal: -8, paddingHorizontal: 8, borderRadius: 6 },
+  rowText: { fontSize: 14, color: theme.colors.text },
+  rowAmount: { fontSize: 14, color: theme.colors.text, fontWeight: "500" },
+  rowMeta: { fontSize: 13, fontWeight: "500" },
+  orderNumber: { fontSize: 12, color: theme.colors.muted, marginTop: 2, fontFamily: monoFont },
+  orderStatus: { fontSize: 12, color: theme.colors.muted, marginTop: 2 },
+  amountCancelled: { color: theme.colors.muted, textDecorationLine: "line-through" },
+
+  // Quick actions
+  sectionLabel: { fontSize: 13, color: theme.colors.muted, marginTop: 8, marginBottom: 8 },
+  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 8 },
+  actionsDesktop: { justifyContent: "flex-start", gap: 8 },
+  action: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+  },
+  actionMobile: { width: "48.5%" },
+  actionHover: { backgroundColor: theme.colors.background },
+  actionText: { fontSize: 14, color: theme.colors.text },
 });
