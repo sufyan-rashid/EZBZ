@@ -12,6 +12,7 @@ import { AlertHost } from "../src/components/alert-host";
 import { OfflineBanner } from "../src/components/offline-banner";
 import { getLandingRoute } from "../src/lib/permissions";
 import { theme } from "../src/lib/theme";
+import { useIsDesktop } from "../src/hooks/useIsDesktop";
 
 function RootLayoutNav() {
   const { session, loading: authLoading } = useAuth();
@@ -23,6 +24,7 @@ function RootLayoutNav() {
     needsBusinessPicker,
   } = useBusiness();
   const segments = useSegments();
+  const isDesktop = useIsDesktop();
   const router = useRouter();
 
   const landingRoute = getLandingRoute(permissions);
@@ -76,9 +78,13 @@ function RootLayoutNav() {
 
   if (!initialLoadDone) return null;
 
+  // Inside the app on a wide screen, use the room for a side menu and
+  // two-column screens; sign-in and onboarding stay a narrow column.
+  const wide = isDesktop && segments[0] === "(app)";
+
   return (
     <View style={styles.page}>
-      <View style={styles.frame}>
+      <View style={[styles.frame, wide && styles.frameWide]}>
         {/* Dark icons (clock/battery/signal) since the app is light-themed
             only — without this it defaults to "auto", which can render
             invisible light icons on a light background depending on the
@@ -95,6 +101,7 @@ function RootLayoutNav() {
 // The screens are designed for phone width. On a desktop browser they used
 // to stretch edge to edge, so the web app sits in a centered column there.
 const FRAME_MAX_WIDTH = 640;
+const FRAME_WIDE_MAX_WIDTH = 1320;
 
 const styles = StyleSheet.create({
   page: {
@@ -111,6 +118,7 @@ const styles = StyleSheet.create({
       ? { borderLeftWidth: 1, borderRightWidth: 1, borderColor: theme.colors.border }
       : null),
   },
+  frameWide: { maxWidth: FRAME_WIDE_MAX_WIDTH },
 });
 
 export default function RootLayout() {

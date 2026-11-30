@@ -10,6 +10,7 @@ import { can } from "../../../src/lib/permissions";
 import { formatCurrency } from "../../../src/lib/currency";
 import { PAYMENT_METHOD_LABELS } from "../../../src/lib/invoice";
 import { theme } from "../../../src/lib/theme";
+import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
 
 type Stats = {
   today_sales: number;
@@ -37,6 +38,7 @@ type RecentOrder = {
 
 export default function Dashboard() {
   const insets = useSafeAreaInsets();
+  const isDesktop = useIsDesktop();
   const { business, permissions } = useBusiness();
   const canSeeFinancials = can(permissions, "reports", "view");
   const canViewOrders = can(permissions, "orders", "view");
@@ -114,7 +116,13 @@ export default function Dashboard() {
   }
 
   return (
-    <ScrollView contentContainerStyle={[styles.container, { paddingTop: insets.top + theme.spacing.lg }]}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.container,
+        { paddingTop: insets.top + theme.spacing.lg },
+        isDesktop && styles.desktopContainer,
+      ]}
+    >
       <Text style={styles.greeting}>Hi, {business?.name ?? "there"} 👋</Text>
 
       {!isConnected && (
@@ -158,9 +166,9 @@ export default function Dashboard() {
         </Pressable>
       )}
 
-      <View style={styles.statsGrid}>
+      <View style={[styles.statsGrid, isDesktop && styles.statsGridDesktop]}>
         <Pressable
-          style={styles.statCard}
+          style={[styles.statCard, isDesktop && styles.statCardDesktop]}
           onPress={() => canViewOrders && router.push("/(app)/orders")}
         >
           <Text style={styles.statValue}>{formatCurrency(stats?.today_sales ?? 0)}</Text>
@@ -172,7 +180,7 @@ export default function Dashboard() {
           )}
         </Pressable>
         <Pressable
-          style={styles.statCard}
+          style={[styles.statCard, isDesktop && styles.statCardDesktop]}
           onPress={() => can(permissions, "returns", "view") && router.push("/(app)/more/returns", { withAnchor: true })}
         >
           <Text style={[styles.statValue, todayReturns > 0 && { color: theme.colors.error }]}>
@@ -181,7 +189,7 @@ export default function Dashboard() {
           <Text style={styles.statLabel}>Today&apos;s Returns</Text>
         </Pressable>
         <Pressable
-          style={styles.statCard}
+          style={[styles.statCard, isDesktop && styles.statCardDesktop]}
           onPress={() => canViewOrders && router.push("/(app)/orders")}
         >
           <Text style={styles.statValue}>{stats?.today_orders ?? 0}</Text>
@@ -190,13 +198,13 @@ export default function Dashboard() {
         {canSeeFinancials && (
           <>
             <Pressable
-              style={styles.statCard}
+              style={[styles.statCard, isDesktop && styles.statCardDesktop]}
               onPress={() => can(permissions, "expenses", "view") && router.push("/(app)/more/expenses", { withAnchor: true })}
             >
               <Text style={styles.statValue}>{formatCurrency(stats?.today_expenses ?? 0)}</Text>
               <Text style={styles.statLabel}>Today&apos;s Expenses</Text>
             </Pressable>
-            <Pressable style={styles.statCard} onPress={() => router.push("/(app)/more/reports", { withAnchor: true })}>
+            <Pressable style={[styles.statCard, isDesktop && styles.statCardDesktop]} onPress={() => router.push("/(app)/more/reports", { withAnchor: true })}>
               <Text
                 style={[
                   styles.statValue,
@@ -213,7 +221,7 @@ export default function Dashboard() {
               <Text style={styles.statLabel}>Today&apos;s Profit</Text>
             </Pressable>
             <Pressable
-              style={styles.statCard}
+              style={[styles.statCard, isDesktop && styles.statCardDesktop]}
               onPress={() => can(permissions, "customers", "view") && router.push("/(app)/customers")}
             >
               <Text
@@ -455,6 +463,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: theme.spacing.lg,
   },
+  // Desktop: a centered, wider page with four stat cards per row.
+  desktopContainer: { width: "100%", maxWidth: 1100, alignSelf: "center" },
+  statsGridDesktop: { justifyContent: "flex-start" },
+  statCardDesktop: { width: "23.5%", marginRight: "1.5%" },
   statCard: {
     width: "48%",
     minHeight: 72,

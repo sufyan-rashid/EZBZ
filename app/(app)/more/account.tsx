@@ -5,6 +5,7 @@ import { showAlert } from "../../../src/lib/alert";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { Button } from "../../../src/components/button";
 import { theme } from "../../../src/lib/theme";
+import { PasswordInput } from "../../../src/components/password-input";
 
 // Every logged-in user can reach this screen regardless of what business
 // permissions they've been granted — it's their own account, not a business
@@ -96,10 +97,9 @@ export default function MyAccount() {
 
       <Text style={styles.sectionTitle}>Change Password</Text>
       <View style={styles.card}>
-        <TextInput
+        <PasswordInput
           style={styles.input}
           placeholder="New Password"
-          secureTextEntry
           value={newPassword}
           onChangeText={setNewPassword}
         />

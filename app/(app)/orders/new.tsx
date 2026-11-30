@@ -25,6 +25,7 @@ import { effectiveUnitPrice, formatQuantity, splitPacks, UnitType } from "../../
 import { formatCurrency, isLessThanAmount } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
 import { cachedRead, isNetworkError } from "../../../src/lib/offlineCache";
+import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
 
 const PAYMENT_METHODS = [
   { label: "Cash", value: "cash" },
@@ -76,6 +77,7 @@ export default function NewOrder() {
   const { business, permissions } = useBusiness();
   const { session } = useAuth();
   const { isConnected } = useNetwork();
+  const isDesktop = useIsDesktop();
   const { refresh: refreshOfflineSync } = useOfflineSync();
   const router = useRouter();
   const canAddProduct = can(permissions, "products", "add");
@@ -588,7 +590,8 @@ export default function NewOrder() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={[styles.container, isDesktop && styles.desktopContainer]}>
+      <View style={isDesktop ? styles.columnLeft : undefined}>
       <Text style={styles.label}>Customer</Text>
       <View style={styles.pickerWrapper}>
         <Picker selectedValue={customerId} onValueChange={setCustomerId}>
@@ -691,9 +694,9 @@ export default function NewOrder() {
             value={search}
             onChangeText={setSearch}
           />
-          {search.length > 0 && (
+          {(search.length > 0 || isDesktop) && (
             <View style={styles.searchResults}>
-              {filteredProducts.slice(0, 5).map((p) => (
+              {filteredProducts.slice(0, isDesktop ? 40 : 5).map((p) => (
                 <Pressable
                   key={p.id}
                   style={styles.searchRow}
@@ -714,6 +717,9 @@ export default function NewOrder() {
         </>
       )}
 
+      </View>
+
+      <View style={isDesktop ? styles.columnRight : undefined}>
       <Text style={styles.label}>Order Items</Text>
       {cart.length === 0 ? (
         <Text style={styles.empty}>No products added yet.</Text>
@@ -907,12 +913,17 @@ export default function NewOrder() {
           ? "Saving completes the sale immediately and updates stock."
           : "You're offline — this sale will be saved on this device and synced automatically once you're back online."}
       </Text>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { padding: theme.spacing.lg, backgroundColor: theme.colors.background },
+  // Desktop: products on the left, the cart and payment on the right.
+  desktopContainer: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing.lg },
+  columnLeft: { flex: 1, minWidth: 0 },
+  columnRight: { flex: 1, minWidth: 0 },
   label: {
     fontSize: 14,
     fontWeight: "600",

@@ -1,6 +1,8 @@
 import { Link } from "expo-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import * as Linking from "expo-linking";
 import {
+    Platform,
     StyleSheet,
     Text,
     TextInput,
@@ -10,28 +12,94 @@ import { showAlert } from "../../src/lib/alert";
 import { supabase } from "../../src/lib/supabase";
 import { Button } from "../../src/components/button";
 import { theme } from "../../src/lib/theme";
+import { PasswordInput } from "../../src/components/password-input";
+import { authRedirectUrl, parseHashParams } from "../../src/lib/authRedirect";
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [confirmSignInFailed, setConfirmSignInFailed] = useState(false);
+  const nativeUrl = Linking.useLinkingURL();
+  const [webUrl] = useState(() =>
+    Platform.OS === "web" && typeof window !== "undefined" ? window.location.href : "",
+  );
+
+  // The email-confirmation link lands here with the new session (or an error)
+  // after "#". Signing straight in saves the user typing their password again.
+  const linkParams = useMemo(
+    () => parseHashParams(Platform.OS === "web" ? webUrl : (nativeUrl ?? "")),
+    [webUrl, nativeUrl],
+  );
+  const confirmedTokens =
+    linkParams.access_token && linkParams.refresh_token && linkParams.type === "signup"
+      ? { access_token: linkParams.access_token, refresh_token: linkParams.refresh_token }
+      : null;
+  const notice = linkParams.error
+    ? {
+        ok: false,
+        text:
+          linkParams.error_code === "otp_expired"
+            ? "That confirmation link has expired. Log in to get a new one."
+            : "That link didn't work. Log in to get a new one.",
+      }
+    : confirmedTokens
+      ? { ok: true, text: confirmSignInFailed ? "Email confirmed! Please log in." : "Email confirmed! Signing you in..." }
+      : null;
+
+  useEffect(() => {
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    if (!confirmedTokens) return;
+    supabase.auth.setSession(confirmedTokens).then(({ error }) => {
+      if (error) setConfirmSignInFailed(true);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkParams]);
+
+  async function resendConfirmation(address: string) {
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: address,
+      options: { emailRedirectTo: authRedirectUrl("/login") },
+    });
+    if (error) showAlert("Couldn't resend", error.message);
+    else showAlert("Email sent", `We sent a new confirmation link to ${address}.`);
+  }
 
   async function handleLogin() {
+    const cleanEmail = email.trim();
     setLoading(true);
     // Device-session claiming happens once, centrally, in useAuth's
     // onAuthStateChange listener (which fires for this sign-in too) —
     // claiming it again here raced with that and occasionally 401'd.
     const { error } = await supabase.auth.signInWithPassword({
-      email,
+      email: cleanEmail,
       password,
     });
     setLoading(false);
-    if (error) showAlert("Login failed", error.message);
+    if (!error) return;
+    if (error.code === "email_not_confirmed") {
+      showAlert(
+        "Confirm your email first",
+        `Open the confirmation link we emailed to ${cleanEmail}, then log in.`,
+        [
+          { text: "Resend email", onPress: () => resendConfirmation(cleanEmail) },
+          { text: "OK", style: "cancel" },
+        ],
+      );
+      return;
+    }
+    showAlert("Login failed", error.message);
   }
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Welcome to EZBZ</Text>
+      {notice && (
+        <Text style={[styles.notice, notice.ok ? styles.noticeOk : styles.noticeError]}>{notice.text}</Text>
+      )}
       <TextInput
         style={styles.input}
         placeholder="Email"
@@ -40,10 +108,9 @@ export default function Login() {
         value={email}
         onChangeText={setEmail}
       />
-      <TextInput
+      <PasswordInput
         style={styles.input}
         placeholder="Password"
-        secureTextEntry
         value={password}
         onChangeText={setPassword}
       />
@@ -89,4 +156,7 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.md,
     textAlign: "center",
   },
+  notice: { padding: theme.spacing.md, borderRadius: theme.radius.md, marginBottom: theme.spacing.md },
+  noticeOk: { backgroundColor: "#DCFCE7", color: theme.colors.success },
+  noticeError: { backgroundColor: "#FEE2E2", color: theme.colors.error },
 });

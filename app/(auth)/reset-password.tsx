@@ -1,12 +1,13 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import * as Linking from "expo-linking";
 import { createClient } from "@supabase/supabase-js";
 import { supabase } from "../../src/lib/supabase";
 import { showAlert } from "../../src/lib/alert";
 import { Button } from "../../src/components/button";
 import { theme } from "../../src/lib/theme";
+import { PasswordInput } from "../../src/components/password-input";
 
 // Supabase's default (non-customized) recovery email links back with the
 // session tokens in a URL hash fragment (#access_token=...&type=recovery),
@@ -173,17 +174,15 @@ export default function ResetPassword() {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Set a new password</Text>
-      <TextInput
+      <PasswordInput
         style={styles.input}
         placeholder="New Password"
-        secureTextEntry
         value={password}
         onChangeText={setPassword}
       />
-      <TextInput
+      <PasswordInput
         style={styles.input}
         placeholder="Confirm New Password"
-        secureTextEntry
         value={confirmPassword}
         onChangeText={setConfirmPassword}
       />

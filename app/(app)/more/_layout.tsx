@@ -1,12 +1,15 @@
 import { Stack } from "expo-router";
+import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
+import { desktopContentStyle } from "../../../src/lib/desktopLayout";
 
 // Opening a nested screen from another tab or a link still puts the list
 // underneath it, so the header back button always leads to the list.
 export const unstable_settings = { initialRouteName: "index" };
 
 export default function MoreLayout() {
+  const isDesktop = useIsDesktop();
   return (
-    <Stack screenOptions={{ headerShown: true }}>
+    <Stack screenOptions={{ headerShown: true, contentStyle: isDesktop ? desktopContentStyle : undefined }}>
       <Stack.Screen name="index" options={{ title: "More", headerShown: false }} />
       <Stack.Screen name="inventory/index" options={{ title: "Inventory" }} />
       <Stack.Screen name="inventory/[productId]" options={{ title: "Adjust Stock" }} />

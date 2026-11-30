@@ -5,10 +5,12 @@ import { useBusiness } from "../../src/hooks/useBusiness";
 import { useSubscription } from "../../src/hooks/useSubscription";
 import { can } from "../../src/lib/permissions";
 import { theme } from "../../src/lib/theme";
+import { useIsDesktop } from "../../src/hooks/useIsDesktop";
 
 export default function AppLayout() {
   const { isActive, loading } = useSubscription();
   const { permissions } = useBusiness();
+  const isDesktop = useIsDesktop();
   const router = useRouter();
 
   // Subscriptions are managed from the separate admin web panel (admin-web/),
@@ -32,6 +34,15 @@ export default function AppLayout() {
         // Leaving a tab resets it, so coming back to Orders/Customers/Products
         // shows the list instead of whichever record was open last.
         popToTopOnBlur: true,
+        // Wide screens get a side menu instead of the phone-style bottom tabs.
+        ...(isDesktop
+          ? {
+              tabBarPosition: "left" as const,
+              tabBarLabelPosition: "beside-icon" as const,
+              tabBarStyle: { width: 200, paddingTop: theme.spacing.lg },
+              tabBarItemStyle: { justifyContent: "flex-start" as const, paddingHorizontal: theme.spacing.md, maxHeight: 48 },
+            }
+          : null),
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.muted,
       }}

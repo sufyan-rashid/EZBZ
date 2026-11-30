@@ -10,29 +10,84 @@ import { showAlert } from "../../src/lib/alert";
 import { supabase } from "../../src/lib/supabase";
 import { Button } from "../../src/components/button";
 import { theme } from "../../src/lib/theme";
+import { PasswordInput } from "../../src/components/password-input";
+import { authRedirectUrl } from "../../src/lib/authRedirect";
 
 export default function Signup() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  // Set once the account is created and a confirmation email is on its way.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
 
   async function handleSignup() {
-    if (!fullName || !email || !password) {
+    const cleanEmail = email.trim();
+    if (!fullName.trim() || !cleanEmail || !password) {
       showAlert("Missing info", "Please fill in every field.");
+      return;
+    }
+    if (password.length < 6) {
+      showAlert("Password too short", "Use at least 6 characters.");
       return;
     }
     setLoading(true);
     // Device-session claiming happens once, centrally, in useAuth's
     // onAuthStateChange listener (which fires for this sign-up too) —
     // claiming it again here raced with that and occasionally 401'd.
-    const { error } = await supabase.auth.signUp({
-      email,
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
       password,
-      options: { data: { full_name: fullName } },
+      options: {
+        data: { full_name: fullName.trim() },
+        emailRedirectTo: authRedirectUrl("/login"),
+      },
     });
     setLoading(false);
-    if (error) showAlert("Signup failed", error.message);
+    if (error) {
+      showAlert("Signup failed", error.message);
+      return;
+    }
+    // With email confirmation on, no session comes back until the link in
+    // the email is opened.
+    if (!data.session) setSentTo(cleanEmail);
+  }
+
+  async function handleResend() {
+    if (!sentTo) return;
+    setResending(true);
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: sentTo,
+      options: { emailRedirectTo: authRedirectUrl("/login") },
+    });
+    setResending(false);
+    if (error) showAlert("Couldn't resend", error.message);
+    else showAlert("Email sent", `We sent another confirmation link to ${sentTo}.`);
+  }
+
+  if (sentTo) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.title}>Check your email</Text>
+        <Text style={styles.body}>
+          We sent a confirmation link to <Text style={styles.bold}>{sentTo}</Text>. Open it to activate your
+          account, then log in.
+        </Text>
+        <Text style={styles.hint}>Can&apos;t find it? Check the Spam or Promotions folder.</Text>
+        <Button
+          title={resending ? "Sending..." : "Resend email"}
+          variant="outline"
+          onPress={handleResend}
+          loading={resending}
+          style={{ marginTop: theme.spacing.md }}
+        />
+        <Link href="/(auth)/login" style={styles.link}>
+          Back to log in
+        </Link>
+      </View>
+    );
   }
 
   return (
@@ -52,10 +107,9 @@ export default function Signup() {
         value={email}
         onChangeText={setEmail}
       />
-      <TextInput
+      <PasswordInput
         style={styles.input}
         placeholder="Password"
-        secureTextEntry
         value={password}
         onChangeText={setPassword}
       />
@@ -98,4 +152,7 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.md,
     textAlign: "center",
   },
+  body: { color: theme.colors.text, fontSize: 15, lineHeight: 22 },
+  bold: { fontWeight: "700" },
+  hint: { color: theme.colors.muted, marginTop: theme.spacing.sm },
 });
