@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "./translated";
 import { PAYMENT_ACCOUNT } from "../lib/support";
 import { formatCurrency } from "../lib/currency";
 import { theme } from "../lib/theme";

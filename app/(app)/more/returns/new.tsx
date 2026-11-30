@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import { View, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import { Text, TextInput } from "../../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
 import { useRouter } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
@@ -53,6 +54,8 @@ type Preview = {
   customer_due?: number;
   credit_applied?: number;
   cash_refund?: number;
+  no_receipt_amount?: number;
+  no_receipt_percent?: number;
 };
 
 const REFUND_METHODS = [
@@ -80,6 +83,8 @@ export default function NewReturn() {
   const [refundMethod, setRefundMethod] = useState("cash");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  // A rule the server would refuse this return for, shown before saving.
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -194,6 +199,7 @@ export default function NewReturn() {
         p_refund_method: refundMethod,
       });
       setPreviewing(false);
+      setPreviewError(error && /^RETURN_/.test(error.message) ? error.message.replace(/^[A-Z_]+:\s*/, "") : null);
       if (!error) setPreview(data as Preview);
     }, 400);
     return () => {
@@ -463,7 +469,7 @@ export default function NewReturn() {
               </View>
               <Text style={styles.cartSubtotal}>
                 {pv
-                  ? `${formatQuantity(item.quantity, item)} = ${formatCurrency(pv.subtotal)}${pv.matched_sale ? " · matched to original sale" : " · current price"}`
+                  ? `${formatQuantity(item.quantity, item)} = ${formatCurrency(pv.subtotal)}${pv.matched_sale ? " · matched to original sale" : " · without receipt"}`
                   : "Calculating price..."}
               </Text>
 
@@ -568,6 +574,15 @@ export default function NewReturn() {
 
       <View style={styles.summary}>
         {previewing && <ActivityIndicator color={theme.colors.primary} style={{ marginBottom: theme.spacing.sm }} />}
+        {previewError && <Text style={styles.previewError}>{previewError}</Text>}
+        {!!preview?.no_receipt_amount && preview.no_receipt_amount > 0 && (
+          <Text style={styles.noReceiptNote}>
+            Without receipt: {formatCurrency(preview.no_receipt_amount)}
+            {preview.no_receipt_percent != null && preview.no_receipt_percent < 100
+              ? ` (refunded at ${preview.no_receipt_percent}% of price)`
+              : ""}
+          </Text>
+        )}
         {!isConnected && validCart.length > 0 && (
           <Text style={styles.offlineNote}>Offline estimate — final amount is confirmed once this syncs.</Text>
         )}
@@ -638,6 +653,8 @@ export default function NewReturn() {
 }
 
 const styles = StyleSheet.create({
+  previewError: { color: theme.colors.error, marginBottom: theme.spacing.sm },
+  noReceiptNote: { color: theme.colors.warning, marginBottom: theme.spacing.sm, fontSize: 13 },
   container: { padding: theme.spacing.lg, backgroundColor: theme.colors.background },
   creditHint: { color: theme.colors.muted, fontSize: 12, marginTop: theme.spacing.xs },
   centered: {

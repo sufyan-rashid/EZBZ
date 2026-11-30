@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  ScrollView,
-} from "react-native";
+import { View, StyleSheet, ScrollView } from "react-native";
+import { Text, TextInput } from "../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
 import { useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";

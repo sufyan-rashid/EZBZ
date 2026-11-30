@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  StyleSheet,
-  ScrollView,
-} from "react-native";
+import { View, Pressable, StyleSheet, ScrollView } from "react-native";
+import { Text, TextInput } from "../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
+import { fetchProductCosts } from "../../../src/lib/productCosts";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { can } from "../../../src/lib/permissions";
@@ -62,10 +57,10 @@ export default function EditProduct() {
 
     supabase
       .from("products")
-      .select("*")
+      .select("id, business_id, category_id, name, sku, selling_price, stock_quantity, low_stock_threshold, unit, description, unit_type, pack_size, pack_price")
       .eq("id", id)
       .maybeSingle()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (error) console.log("Error fetching product:", error.message);
         if (data) {
           setName(data.name);
@@ -80,10 +75,11 @@ export default function EditProduct() {
           // per-pack figure here since that's how the owner buys and thinks
           // about it for pack-type products (converted back on save).
           const packSizeForCost = data.pack_size ?? null;
+          const cost = (await fetchProductCosts(data.business_id, [data.id]))[data.id] ?? 0;
           setCostPrice(
             data.unit_type === "pack" && packSizeForCost
-              ? String(Math.round(Number(data.cost_price) * packSizeForCost * 100) / 100)
-              : String(data.cost_price),
+              ? String(Math.round(cost * packSizeForCost * 100) / 100)
+              : String(cost),
           );
           setStockRaw(Number(data.stock_quantity));
           setLowStockThreshold(String(data.low_stock_threshold));

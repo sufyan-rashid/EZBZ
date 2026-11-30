@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
-import { View, Text, TextInput, Pressable, FlatList, StyleSheet  } from "react-native";
+import { View, Pressable, FlatList, StyleSheet } from "react-native";
+import { Text, TextInput } from "../../../../src/components/translated";
 import { useLocalSearchParams, useFocusEffect } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
+import { fetchProductCosts } from "../../../../src/lib/productCosts";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { SegmentedControl } from "../../../../src/components/segmented-control";
@@ -47,7 +49,7 @@ export default function AdjustStock() {
   const loadProduct = useCallback(async () => {
     const { data, error } = await supabase
       .from("products")
-      .select("name, stock_quantity, unit_type, unit, pack_size, cost_price")
+      .select("business_id, name, stock_quantity, unit_type, unit, pack_size")
       .eq("id", productId)
       .maybeSingle();
     if (error) console.log("Error fetching product:", error.message);
@@ -57,7 +59,8 @@ export default function AdjustStock() {
       setUnitType((data.unit_type as UnitType) ?? "each");
       setUnitLabel(data.unit ?? null);
       setPackSize(data.pack_size ?? null);
-      setCurrentCostPrice(Number(data.cost_price));
+      const costs = await fetchProductCosts(data.business_id, [productId as string]);
+      setCurrentCostPrice(costs[productId as string] ?? 0);
     }
   }, [productId]);
 

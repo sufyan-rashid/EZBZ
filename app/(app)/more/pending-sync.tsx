@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import { View, StyleSheet, ScrollView } from "react-native";
+import { Text } from "../../../src/components/translated";
 import { useFocusEffect } from "expo-router";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { useBusiness } from "../../../src/hooks/useBusiness";

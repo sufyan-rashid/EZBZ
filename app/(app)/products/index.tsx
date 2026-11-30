@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, FlatList, Pressable, StyleSheet } from "react-native";
+import { View, FlatList, Pressable, StyleSheet } from "react-native";
+import { Text } from "../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -9,6 +10,8 @@ import { can } from "../../../src/lib/permissions";
 import { formatQuantity, UnitType } from "../../../src/lib/units";
 import { formatCurrency } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
+import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
+import { Cell, ListHeader, ListRow, StatusPill, listStyles, type Column } from "../../../src/components/list-table";
 
 type Product = {
   id: string;
@@ -24,11 +27,17 @@ type Product = {
 };
 
 function stockStatus(p: Product) {
-  if (p.stock_quantity <= 0) return { label: "Out of Stock", color: theme.colors.error };
-  if (p.stock_quantity <= p.low_stock_threshold)
-    return { label: "Low Stock", color: theme.colors.warning };
-  return { label: "In Stock", color: theme.colors.success };
+  if (p.stock_quantity <= 0) return { label: "Out of stock", tone: "error" as const };
+  if (p.stock_quantity <= p.low_stock_threshold) return { label: "Low stock", tone: "warning" as const };
+  return { label: "In stock", tone: "success" as const };
 }
+
+const COLUMNS: Column[] = [
+  { label: "Product", flex: 3 },
+  { label: "Price", flex: 1.2, align: "right" },
+  { label: "Stock", flex: 1.4, align: "right" },
+  { label: "Status", flex: 1.2, align: "right" },
+];
 
 export default function ProductsList() {
   const { business, permissions } = useBusiness();
@@ -36,6 +45,7 @@ export default function ProductsList() {
   const canAdd = can(permissions, "products", "add");
   const canEdit = can(permissions, "products", "edit");
   const router = useRouter();
+  const isDesktop = useIsDesktop();
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
 
@@ -97,36 +107,43 @@ export default function ProductsList() {
       <FlatList
         data={products}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: theme.spacing.xl }}
+        style={listStyles.card}
+        ListHeaderComponent={isDesktop && products.length > 0 ? <ListHeader columns={COLUMNS} /> : null}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>No products yet.</Text>
-            {canAdd && (
-              <Button title="Add Product" onPress={() => router.push("/(app)/products/new")} />
-            )}
+          <View style={listStyles.emptyBox}>
+            <Text style={listStyles.emptyText}>No products yet.</Text>
+            {canAdd && <Button title="Add Product" onPress={() => router.push("/(app)/products/new")} />}
           </View>
         }
         renderItem={({ item }) => {
           const status = stockStatus(item);
+          const price = `${formatCurrency(item.selling_price)}${item.unit_type !== "each" ? ` / ${item.unit}` : ""}`;
+          const open = () => router.push(`/(app)/products/${item.id}`);
+          if (isDesktop) {
+            return (
+              <ListRow onPress={open}>
+                <View style={{ flex: 3, minWidth: 0 }}>
+                  <Text style={listStyles.primary} numberOfLines={1}>{item.name}</Text>
+                  {item.sku ? <Text style={listStyles.secondary}>SKU {item.sku}</Text> : null}
+                </View>
+                <Cell flex={1.2} align="right" style={listStyles.amount}>{price}</Cell>
+                <Cell flex={1.4} align="right">{formatQuantity(item.stock_quantity, item)}</Cell>
+                <View style={{ flex: 1.2 }}>
+                  <StatusPill tone={status.tone} label={status.label} />
+                </View>
+              </ListRow>
+            );
+          }
           return (
-            <Pressable
-              style={styles.card}
-              onPress={() => router.push(`/(app)/products/${item.id}`)}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name}>{item.name}</Text>
-                {item.sku ? <Text style={styles.sku}>SKU: {item.sku}</Text> : null}
-                <Text style={styles.price}>
-                  {formatCurrency(item.selling_price)}
-                  {item.unit_type !== "each" ? ` / ${item.unit}` : ""}
-                  {"  ·  "}
-                  {formatQuantity(item.stock_quantity, item)} left
+            <ListRow onPress={open}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={listStyles.primary} numberOfLines={1}>{item.name}</Text>
+                <Text style={listStyles.secondary}>
+                  {price} · {formatQuantity(item.stock_quantity, item)} left
                 </Text>
               </View>
-              <View style={[styles.badge, { backgroundColor: status.color }]}>
-                <Text style={styles.badgeText}>{status.label}</Text>
-              </View>
-            </Pressable>
+              <StatusPill tone={status.tone} label={status.label} />
+            </ListRow>
           );
         }}
       />

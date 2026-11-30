@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, Pressable, FlatList, StyleSheet } from "react-native";
+import { View, Pressable, FlatList, StyleSheet } from "react-native";
+import { Text } from "../../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
@@ -8,11 +9,13 @@ import { Button } from "../../../../src/components/button";
 import { can } from "../../../../src/lib/permissions";
 import { formatCurrency } from "../../../../src/lib/currency";
 import { theme } from "../../../../src/lib/theme";
+import { StatusPill } from "../../../../src/components/list-table";
 
 type ReturnRow = {
   id: string;
   return_number: string;
   net_amount: number;
+  no_receipt_amount: number | null;
   created_at: string;
   customers: { name: string } | null;
 };
@@ -29,7 +32,7 @@ export default function ReturnsList() {
     if (!business) return;
     const { data, error } = await supabase
       .from("returns")
-      .select("id, return_number, net_amount, created_at, customers(name)")
+      .select("id, return_number, net_amount, no_receipt_amount, created_at, customers(name)")
       .eq("business_id", business.id)
       .order("created_at", { ascending: false });
     if (error) console.log("Error fetching returns:", error.message);
@@ -86,7 +89,10 @@ export default function ReturnsList() {
               </Text>
               <Text style={styles.rowDate}>{new Date(item.created_at).toLocaleString()}</Text>
             </View>
-            <Text style={styles.rowAmount}>{formatCurrency(item.net_amount)}</Text>
+            <View style={{ alignItems: "flex-end", gap: 4 }}>
+              <Text style={styles.rowAmount}>{formatCurrency(item.net_amount)}</Text>
+              {Number(item.no_receipt_amount) > 0 && <StatusPill tone="warning" label="Without receipt" />}
+            </View>
           </Pressable>
         )}
       />

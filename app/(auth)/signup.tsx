@@ -1,11 +1,7 @@
 import { Link } from "expo-router";
 import { useState } from "react";
-import {
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../../src/components/translated";
 import { showAlert } from "../../src/lib/alert";
 import { supabase } from "../../src/lib/supabase";
 import { Button } from "../../src/components/button";
@@ -17,6 +13,7 @@ export default function Signup() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   // Set once the account is created and a confirmation email is on its way.
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -30,6 +27,10 @@ export default function Signup() {
     }
     if (password.length < 6) {
       showAlert("Password too short", "Use at least 6 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      showAlert("Passwords don't match", "Type the same password in both boxes.");
       return;
     }
     setLoading(true);
@@ -84,7 +85,7 @@ export default function Signup() {
           style={{ marginTop: theme.spacing.md }}
         />
         <Link href="/(auth)/login" style={styles.link}>
-          Back to log in
+          <Text>Back to log in</Text>
         </Link>
       </View>
     );
@@ -113,6 +114,12 @@ export default function Signup() {
         value={password}
         onChangeText={setPassword}
       />
+      <PasswordInput
+        style={styles.input}
+        placeholder="Confirm password"
+        value={confirmPassword}
+        onChangeText={setConfirmPassword}
+      />
       <Button
         title={loading ? "Creating account..." : "Sign Up"}
         onPress={handleSignup}
@@ -120,7 +127,7 @@ export default function Signup() {
         style={{ marginTop: theme.spacing.sm }}
       />
       <Link href="/(auth)/login" style={styles.link}>
-        Already have an account? Log in
+        <Text>Already have an account? Log in</Text>
       </Link>
     </View>
   );

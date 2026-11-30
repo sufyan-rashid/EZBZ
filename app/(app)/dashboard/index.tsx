@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
+import { Text } from "../../../src/components/translated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
@@ -73,6 +74,7 @@ export default function Dashboard() {
   const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
+  const [noReceiptToday, setNoReceiptToday] = useState({ count: 0, amount: 0 });
 
   const load = useCallback(async () => {
     if (!business) return;
@@ -110,6 +112,19 @@ export default function Dashboard() {
       .limit(5);
     if (recentError) console.log("Error fetching recent orders:", recentError.message);
     setRecentOrders((recentData as any) ?? []);
+
+    if (can(permissions, "returns", "view")) {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const { data: noReceipt } = await supabase
+        .from("returns")
+        .select("no_receipt_amount")
+        .eq("business_id", business.id)
+        .gt("no_receipt_amount", 0)
+        .gte("created_at", startOfToday.toISOString());
+      const rows = (noReceipt as { no_receipt_amount: number }[] | null) ?? [];
+      setNoReceiptToday({ count: rows.length, amount: rows.reduce((s, r) => s + Number(r.no_receipt_amount), 0) });
+    }
   }, [business?.id, chartDays]);
 
   useFocusEffect(
@@ -163,6 +178,15 @@ export default function Dashboard() {
           text={`${pendingLabel} waiting to sync${pendingOrderTotal > 0 ? ` (~${formatCurrency(pendingOrderTotal)})` : ""}. Today's numbers don't include them yet`}
           action="Review"
           onPress={() => go("/(app)/more/pending-sync")}
+        />
+      )}
+      {noReceiptToday.count > 0 && (
+        <Notice
+          icon="receipt-outline"
+          color={theme.colors.warning}
+          text={`${noReceiptToday.count} return${noReceiptToday.count === 1 ? "" : "s"} without a receipt today (${formatCurrency(noReceiptToday.amount)})`}
+          action="View"
+          onPress={() => go("/(app)/more/returns")}
         />
       )}
       {lowStockCount > 0 && (

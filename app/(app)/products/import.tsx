@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { View, Text, FlatList, StyleSheet, Platform } from "react-native";
+import { View, FlatList, StyleSheet, Platform } from "react-native";
+import { Text } from "../../../src/components/translated";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";

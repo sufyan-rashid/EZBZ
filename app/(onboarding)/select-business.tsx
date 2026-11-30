@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
-import { Pressable, StyleSheet, Text, View, FlatList } from "react-native";
+import { Pressable, StyleSheet, View, FlatList } from "react-native";
+import { Text } from "../../src/components/translated";
 import { useAuth } from "../../src/hooks/useAuth";
 import { useBusiness } from "../../src/hooks/useBusiness";
 import { supabase } from "../../src/lib/supabase";

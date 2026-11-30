@@ -1,11 +1,7 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import {
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-} from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
+import { Text, TextInput } from "../../src/components/translated";
 import { useAuth } from "../../src/hooks/useAuth";
 import { useBusiness } from "../../src/hooks/useBusiness";
 import { supabase } from "../../src/lib/supabase";

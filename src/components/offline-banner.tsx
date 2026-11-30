@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
+import { Text } from "./translated";
 import { useNetwork } from "../hooks/useNetwork";
 import { theme } from "../lib/theme";
 

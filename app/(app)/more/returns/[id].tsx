@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import { View, StyleSheet, ScrollView } from "react-native";
+import { Text } from "../../../../src/components/translated";
 import { useLocalSearchParams, useFocusEffect } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
@@ -23,6 +24,7 @@ type ReturnDetail = {
   return_number: string;
   gross_amount: number;
   deduction_type: string;
+  no_receipt_amount?: number | null;
   deduction_value: number;
   deduction_amount: number;
   net_amount: number;
@@ -47,7 +49,7 @@ export default function ReturnDetailScreen() {
     const { data: retData, error: retError } = await supabase
       .from("returns")
       .select(
-        "id, return_number, gross_amount, deduction_type, deduction_value, deduction_amount, net_amount, credit_applied, cash_refunded, refund_method, notes, created_at, customers(name, phone), creator:profiles!created_by(full_name)",
+        "id, return_number, gross_amount, deduction_type, deduction_value, deduction_amount, net_amount, credit_applied, cash_refunded, refund_method, no_receipt_amount, notes, created_at, customers(name, phone), creator:profiles!created_by(full_name)",
       )
       .eq("id", id)
       .maybeSingle();
@@ -130,6 +132,11 @@ export default function ReturnDetailScreen() {
       <Text style={styles.customer}>{ret.customers?.name ?? "Walk-in"}</Text>
       <Text style={styles.date}>{new Date(ret.created_at).toLocaleString()}</Text>
       {ret.creator?.full_name && <Text style={styles.meta}>Processed by {ret.creator.full_name}</Text>}
+      {Number(ret.no_receipt_amount) > 0 && (
+        <Text style={[styles.meta, { color: theme.colors.warning }]}>
+          Without receipt: {formatCurrency(Number(ret.no_receipt_amount))}
+        </Text>
+      )}
 
       <Text style={styles.sectionTitle}>Items Returned</Text>
       {items.map((item) => (

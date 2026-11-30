@@ -1,7 +1,9 @@
-import { View, Text, Pressable, ScrollView, StyleSheet, Platform } from "react-native";
+import { View, Pressable, ScrollView, StyleSheet, Platform } from "react-native";
+import { Text } from "../../../src/components/translated";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { supabase } from "../../../src/lib/supabase";
+import { fetchProductCosts } from "../../../src/lib/productCosts";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { can } from "../../../src/lib/permissions";
@@ -52,13 +54,14 @@ export default function Data() {
     if (!business) return;
     const { data, error } = await supabase
       .from("products")
-      .select("name, sku, selling_price, cost_price, stock_quantity, is_active")
+      .select("id, name, sku, selling_price, stock_quantity, is_active")
       .eq("business_id", business.id);
     if (error) return showAlert("Error", error.message);
+    const costs = await fetchProductCosts(business.id);
     await exportCSV(
       "products.csv",
       ["Name", "SKU", "Selling Price", "Cost Price", "Stock", "Active"],
-      (data ?? []).map((p) => [p.name, p.sku ?? "", p.selling_price, p.cost_price, p.stock_quantity, p.is_active ? "Yes" : "No"]),
+      (data ?? []).map((p) => [p.name, p.sku ?? "", p.selling_price, costs[p.id] ?? "", p.stock_quantity, p.is_active ? "Yes" : "No"]),
     );
   }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { View, Text, Pressable, ScrollView, StyleSheet, Platform } from "react-native";
+import { View, Pressable, ScrollView, StyleSheet, Platform } from "react-native";
+import { Text } from "../../../../src/components/translated";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";
@@ -14,6 +15,10 @@ type StaffSales = { name: string; orderCount: number; total: number };
 
 type ReportData = {
   total_sales: number;
+  gross_sales?: number;
+  returns?: number;
+  no_receipt_returns?: number;
+  no_receipt_return_count?: number;
   order_count: number;
   avg_order_value: number;
   revenue: number;
@@ -208,7 +213,20 @@ export default function Reports() {
         <>
           <Text style={styles.sectionTitle}>Sales</Text>
           <View style={styles.card}>
-            <Row label="Total Sales" value={formatCurrency(report.total_sales)} />
+            {/* Same "Sales" figure as the dashboard (before returns), then returns and the net. */}
+            <Row label="Sales" value={formatCurrency(report.gross_sales ?? report.total_sales)} />
+            {report.gross_sales != null && (
+              <>
+                <Row label="Returns" value={`- ${formatCurrency(report.returns ?? 0)}`} />
+                <Row label="Net sales" value={formatCurrency(report.total_sales)} />
+                {Number(report.no_receipt_returns) > 0 && (
+                  <Row
+                    label={`Returns without receipt (${report.no_receipt_return_count ?? 0})`}
+                    value={formatCurrency(report.no_receipt_returns ?? 0)}
+                  />
+                )}
+              </>
+            )}
             <Row label="Orders" value={String(report.order_count)} />
             <Row label="Average Order Value" value={formatCurrency(report.avg_order_value)} />
           </View>

@@ -7,11 +7,13 @@ import { can } from "../../src/lib/permissions";
 import { theme } from "../../src/lib/theme";
 import { useIsDesktop } from "../../src/hooks/useIsDesktop";
 import { DesktopSidebar } from "../../src/components/desktop-sidebar";
+import { useT } from "../../src/lib/i18n";
 
 export default function AppLayout() {
   const { isActive, loading } = useSubscription();
   const { permissions } = useBusiness();
   const isDesktop = useIsDesktop();
+  const t = useT();
   const router = useRouter();
 
   // Subscriptions are managed from the separate admin web panel (admin-web/),
@@ -45,7 +47,7 @@ export default function AppLayout() {
       <Tabs.Screen
         name="dashboard"
         options={{
-          title: "Dashboard",
+          title: t("Dashboard"),
           href: canViewDashboard ? undefined : null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="grid-outline" size={size} color={color} />
@@ -55,7 +57,7 @@ export default function AppLayout() {
       <Tabs.Screen
         name="products"
         options={{
-          title: "Products",
+          title: t("Products"),
           href: canViewProducts ? undefined : null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="pricetags-outline" size={size} color={color} />
@@ -65,7 +67,7 @@ export default function AppLayout() {
       <Tabs.Screen
         name="orders"
         options={{
-          title: "Orders",
+          title: t("Orders"),
           href: canViewOrders ? undefined : null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="receipt-outline" size={size} color={color} />
@@ -75,7 +77,7 @@ export default function AppLayout() {
       <Tabs.Screen
         name="customers"
         options={{
-          title: "Customers",
+          title: t("Customers"),
           href: canViewCustomers ? undefined : null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="people-outline" size={size} color={color} />
@@ -85,7 +87,7 @@ export default function AppLayout() {
       <Tabs.Screen
         name="more"
         options={{
-          title: "More",
+          title: t("More"),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="menu-outline" size={size} color={color} />
           ),

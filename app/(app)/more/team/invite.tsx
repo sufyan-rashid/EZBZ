@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView } from "react-native";
+import { View, Pressable, StyleSheet, ScrollView } from "react-native";
+import { Text, TextInput } from "../../../../src/components/translated";
 import { useRouter } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";
@@ -10,7 +11,7 @@ import { PermissionsGrid } from "../../../../src/components/permissions-grid";
 import { Button } from "../../../../src/components/button";
 
 const ROLE_PRESETS: { label: string; permissions: GranularPermissions }[] = [
-  { label: "Cashier", permissions: { orders: { view: true, add: true } } },
+  { label: "Cashier", permissions: { orders: { view: true, add: true }, customers: { view: true, add: true } } },
   {
     label: "Manager",
     permissions: {
@@ -22,6 +23,7 @@ const ROLE_PRESETS: { label: string; permissions: GranularPermissions }[] = [
       expenses: { view: true, add: true, edit: true },
       reports: { view: true },
       returns: { view: true, add: true },
+      sales: { price: true, discount_flat: true, discount_percent: true },
     },
   },
 ];

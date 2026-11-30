@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, FlatList, Pressable, ScrollView, StyleSheet  } from "react-native";
+import { View, FlatList, Pressable, ScrollView, StyleSheet } from "react-native";
+import { Text } from "../../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";

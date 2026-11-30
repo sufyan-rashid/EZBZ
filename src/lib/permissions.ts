@@ -1,5 +1,6 @@
 export type PermissionAction = "view" | "add" | "edit" | "delete";
-export type FeaturePermissions = Partial<Record<PermissionAction, boolean>>;
+// Most features hold true/false per action; "sales" also holds number limits.
+export type FeaturePermissions = Partial<Record<string, boolean | number | null>>;
 export type GranularPermissions = Record<string, FeaturePermissions | undefined>;
 
 // Which actions are meaningful for each feature. Only these render as
@@ -55,7 +56,7 @@ export function countGrantedActions(permissions: GranularPermissions | undefined
   let count = 0;
   for (const feature of Object.values(permissions)) {
     if (!feature) continue;
-    count += Object.values(feature).filter(Boolean).length;
+    count += Object.values(feature).filter((v) => v === true).length;
   }
   return count;
 }
@@ -65,4 +66,50 @@ export function getLandingRoute(permissions: GranularPermissions | undefined | n
   if (can(permissions, "orders", "view")) return "/(app)/orders";
   if (can(permissions, "customers", "view")) return "/(app)/customers";
   return "/(app)/products";
+}
+
+// What a member may do at the till beyond ringing up a sale. Stored under
+// permissions.sales; the server checks the same rules in create_order.
+// A max of null means no limit. Owners have no limits.
+export type SalesRules = {
+  price: boolean;
+  discount_flat: boolean;
+  discount_flat_max: number | null;
+  discount_percent: boolean;
+  discount_percent_max: number | null;
+  // Returns of items that match no earlier sale (no receipt).
+  return_no_receipt: boolean;
+  return_no_receipt_max: number | null;
+  return_no_receipt_percent: number | null;
+};
+
+export const NO_SALES_LIMITS: SalesRules = {
+  price: true,
+  discount_flat: true,
+  discount_flat_max: null,
+  discount_percent: true,
+  discount_percent_max: null,
+  return_no_receipt: true,
+  return_no_receipt_max: null,
+  return_no_receipt_percent: null,
+};
+
+function limit(value: unknown): number | null {
+  const n = typeof value === "number" ? value : parseFloat(String(value ?? ""));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export function getSalesRules(permissions: GranularPermissions | undefined | null, isOwner: boolean): SalesRules {
+  if (isOwner) return NO_SALES_LIMITS;
+  const sales = permissions?.sales ?? {};
+  return {
+    price: sales.price === true,
+    discount_flat: sales.discount_flat === true,
+    discount_flat_max: limit(sales.discount_flat_max),
+    discount_percent: sales.discount_percent === true,
+    discount_percent_max: limit(sales.discount_percent_max),
+    return_no_receipt: sales.return_no_receipt === true,
+    return_no_receipt_max: limit(sales.return_no_receipt_max),
+    return_no_receipt_percent: limit(sales.return_no_receipt_percent),
+  };
 }

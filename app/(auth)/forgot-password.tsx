@@ -1,12 +1,7 @@
 import { Link } from "expo-router";
 import { useState } from "react";
-import {
-    Platform,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../../src/components/translated";
 import * as Linking from "expo-linking";
 import { supabase } from "../../src/lib/supabase";
 import { showAlert } from "../../src/lib/alert";
@@ -52,7 +47,7 @@ export default function ForgotPassword() {
         style={{ marginTop: theme.spacing.sm }}
       />
       <Link href="/(auth)/login" style={styles.link}>
-        Back to login
+        <Text>Back to login</Text>
       </Link>
     </View>
   );

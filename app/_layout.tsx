@@ -13,6 +13,7 @@ import { OfflineBanner } from "../src/components/offline-banner";
 import { getLandingRoute } from "../src/lib/permissions";
 import { theme } from "../src/lib/theme";
 import { useIsDesktop } from "../src/hooks/useIsDesktop";
+import { LanguageProvider } from "../src/lib/i18n";
 
 function RootLayoutNav() {
   const { session, loading: authLoading } = useAuth();
@@ -140,6 +141,7 @@ const styles = StyleSheet.create({
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
+      <LanguageProvider>
       <NetworkProvider>
         <AuthProvider>
           <BusinessProvider>
@@ -151,6 +153,7 @@ export default function RootLayout() {
           </BusinessProvider>
         </AuthProvider>
       </NetworkProvider>
+      </LanguageProvider>
     </SafeAreaProvider>
   );
 }

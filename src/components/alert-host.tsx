@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Modal, View, Text, Pressable, StyleSheet } from "react-native";
+import { Modal, View, Pressable, StyleSheet } from "react-native";
+import { Text } from "./translated";
 import { theme } from "../lib/theme";
 
 export type AlertButton = {

@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, FlatList, Pressable, StyleSheet } from "react-native";
+import { View, FlatList, Pressable, StyleSheet } from "react-native";
+import { Text } from "../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -9,6 +10,17 @@ import { Button } from "../../../src/components/button";
 import { can } from "../../../src/lib/permissions";
 import { formatCurrency } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
+import { monoFont } from "../../../src/lib/fonts";
+import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
+import { Cell, ListHeader, ListRow, StatusPill, listStyles, type Column } from "../../../src/components/list-table";
+
+const COLUMNS: Column[] = [
+  { label: "Order", flex: 1 },
+  { label: "Customer", flex: 2 },
+  { label: "Date", flex: 1.2 },
+  { label: "Total", flex: 1, align: "right" },
+  { label: "Status", flex: 1.2, align: "right" },
+];
 
 type Order = {
   id: string;
@@ -26,6 +38,7 @@ export default function OrdersList() {
   const { pendingOrderCount, pendingOrderTotal } = useOfflineSync();
   const router = useRouter();
   const canAdd = can(permissions, "orders", "add");
+  const isDesktop = useIsDesktop();
   const [orders, setOrders] = useState<Order[]>([]);
   const [search, setSearch] = useState("");
 
@@ -71,7 +84,7 @@ export default function OrdersList() {
       {pendingOrderCount > 0 && (
         <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync", { withAnchor: true })}>
           <Text style={styles.pendingBannerText}>
-            ⏳ {pendingOrderCount} sale{pendingOrderCount === 1 ? "" : "s"} waiting to sync
+            {pendingOrderCount} sale{pendingOrderCount === 1 ? "" : "s"} waiting to sync
             {pendingOrderTotal > 0 ? ` (~${formatCurrency(pendingOrderTotal)})` : ""} — tap to review
           </Text>
         </Pressable>
@@ -79,43 +92,50 @@ export default function OrdersList() {
       <FlatList
         data={orders}
         keyExtractor={(item) => item.id}
+        style={listStyles.card}
+        ListHeaderComponent={isDesktop && orders.length > 0 ? <ListHeader columns={COLUMNS} /> : null}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>No orders yet.</Text>
-            {canAdd && (
-              <Button title="Create Order" onPress={() => router.push("/(app)/orders/new")} />
-            )}
+          <View style={listStyles.emptyBox}>
+            <Text style={listStyles.emptyText}>No orders yet.</Text>
+            {canAdd && <Button title="Create Order" onPress={() => router.push("/(app)/orders/new")} />}
           </View>
         }
         renderItem={({ item }) => {
           const due = Math.max(0, item.total - item.amount_paid - Number(item.credited_amount ?? 0));
+          const pill =
+            item.status === "cancelled" ? (
+              <StatusPill tone="muted" label="Cancelled" />
+            ) : due > 0 ? (
+              <StatusPill tone="warning" label={`Due ${formatCurrency(due)}`} />
+            ) : (
+              <StatusPill tone="success" label="Paid" />
+            );
+          const date = new Date(item.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+          const open = () => router.push(`/(app)/orders/${item.id}`);
+          if (isDesktop) {
+            return (
+              <ListRow onPress={open}>
+                <Cell flex={1} style={styles.mono}>{item.order_number}</Cell>
+                <Cell flex={2}>{item.customers?.name ?? "Walk-in"}</Cell>
+                <Cell flex={1.2} style={styles.muted}>{date}</Cell>
+                <Cell flex={1} align="right" style={listStyles.amount}>{formatCurrency(item.total)}</Cell>
+                <View style={{ flex: 1.2 }}>{pill}</View>
+              </ListRow>
+            );
+          }
           return (
-            <Pressable style={styles.card} onPress={() => router.push(`/(app)/orders/${item.id}`)}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.orderNumber}>{item.order_number}</Text>
-                <Text style={styles.customerName}>{item.customers?.name ?? "Walk-in"}</Text>
+            <ListRow onPress={open}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={listStyles.primary} numberOfLines={1}>{item.customers?.name ?? "Walk-in"}</Text>
+                <Text style={listStyles.secondary}>
+                  <Text style={styles.mono}>{item.order_number}</Text> · {date}
+                </Text>
               </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Text style={styles.total}>{formatCurrency(item.total)}</Text>
-                <View
-                  style={[
-                    styles.badge,
-                    {
-                      backgroundColor:
-                        item.status === "cancelled"
-                          ? theme.colors.muted
-                          : due > 0
-                            ? theme.colors.warning
-                            : theme.colors.success,
-                    },
-                  ]}
-                >
-                  <Text style={styles.badgeText}>
-                    {item.status === "cancelled" ? "Cancelled" : due > 0 ? `Due ${formatCurrency(due)}` : "Paid"}
-                  </Text>
-                </View>
+              <View style={{ alignItems: "flex-end", gap: 4 }}>
+                <Text style={listStyles.amount}>{formatCurrency(item.total)}</Text>
+                {pill}
               </View>
-            </Pressable>
+            </ListRow>
           );
         }}
       />
@@ -158,6 +178,7 @@ const styles = StyleSheet.create({
   total: { color: theme.colors.text, fontWeight: "600", marginBottom: 4 },
   badge: { borderRadius: theme.radius.sm, paddingHorizontal: theme.spacing.sm, paddingVertical: 2 },
   badgeText: { color: "#fff", fontSize: 11, fontWeight: "600", textTransform: "capitalize" },
-  empty: { alignItems: "center", marginTop: theme.spacing.xl },
+  mono: { fontFamily: monoFont, fontSize: 13 },
+  muted: { color: theme.colors.muted },
   emptyText: { color: theme.colors.muted, marginBottom: theme.spacing.md },
 });

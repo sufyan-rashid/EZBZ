@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, FlatList, Pressable, StyleSheet } from "react-native";
+import { View, FlatList, Pressable, StyleSheet } from "react-native";
+import { Text } from "../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -9,6 +10,16 @@ import { Button } from "../../../src/components/button";
 import { can } from "../../../src/lib/permissions";
 import { formatCurrency } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
+import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
+import { Cell, ListHeader, ListRow, StatusPill, listStyles, type Column } from "../../../src/components/list-table";
+
+const COLUMNS: Column[] = [
+  { label: "Customer", flex: 2.5 },
+  { label: "Phone", flex: 1.5 },
+  { label: "Purchases", flex: 1.2, align: "right" },
+  { label: "Paid", flex: 1.2, align: "right" },
+  { label: "Udhaar", flex: 1.4, align: "right" },
+];
 
 type Customer = {
   id: string;
@@ -23,6 +34,7 @@ export default function CustomersList() {
   const { business, permissions } = useBusiness();
   const { pendingCustomerCount, pendingPaymentCount } = useOfflineSync();
   const router = useRouter();
+  const isDesktop = useIsDesktop();
   const canAdd = can(permissions, "customers", "add");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState("");
@@ -67,7 +79,7 @@ export default function CustomersList() {
       {pendingCustomerCount + pendingPaymentCount > 0 && (
         <Pressable style={styles.pendingBanner} onPress={() => router.push("/(app)/more/pending-sync", { withAnchor: true })}>
           <Text style={styles.pendingBannerText}>
-            ⏳ {pendingCustomerCount > 0
+            {pendingCustomerCount > 0
               ? `${pendingCustomerCount} new customer${pendingCustomerCount === 1 ? "" : "s"}`
               : ""}
             {pendingCustomerCount > 0 && pendingPaymentCount > 0 ? " and " : ""}
@@ -81,25 +93,43 @@ export default function CustomersList() {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
+        style={listStyles.card}
+        ListHeaderComponent={isDesktop && filtered.length > 0 ? <ListHeader columns={COLUMNS} /> : null}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>No customers yet.</Text>
+          <View style={listStyles.emptyBox}>
+            <Text style={listStyles.emptyText}>No customers yet.</Text>
             {canAdd && <Button title="Add Customer" onPress={() => router.push("/(app)/customers/new")} />}
           </View>
         }
-        renderItem={({ item }) => (
-          <Pressable style={styles.card} onPress={() => router.push(`/(app)/customers/${item.id}`)}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{item.name}</Text>
-              {item.phone ? <Text style={styles.detail}>{item.phone}</Text> : null}
-            </View>
-            {item.total_due > 0 ? (
-              <Text style={styles.due}>Due {formatCurrency(item.total_due)}</Text>
+        renderItem={({ item }) => {
+          const open = () => router.push(`/(app)/customers/${item.id}`);
+          const status =
+            item.total_due > 0 ? (
+              <StatusPill tone="warning" label={`Due ${formatCurrency(item.total_due)}`} />
             ) : (
-              <Text style={styles.settled}>Settled</Text>
-            )}
-          </Pressable>
-        )}
+              <StatusPill tone="muted" label="Settled" />
+            );
+          if (isDesktop) {
+            return (
+              <ListRow onPress={open}>
+                <Cell flex={2.5} style={listStyles.primary}>{item.name}</Cell>
+                <Cell flex={1.5} style={{ color: theme.colors.muted }}>{item.phone ?? ""}</Cell>
+                <Cell flex={1.2} align="right" style={listStyles.amount}>{formatCurrency(item.total_purchases)}</Cell>
+                <Cell flex={1.2} align="right" style={listStyles.amount}>{formatCurrency(item.total_paid)}</Cell>
+                <View style={{ flex: 1.4 }}>{status}</View>
+              </ListRow>
+            );
+          }
+          return (
+            <ListRow onPress={open}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={listStyles.primary} numberOfLines={1}>{item.name}</Text>
+                {item.phone ? <Text style={listStyles.secondary}>{item.phone}</Text> : null}
+              </View>
+              {status}
+            </ListRow>
+          );
+        }}
       />
     </View>
   );

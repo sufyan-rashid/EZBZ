@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  StyleSheet,
-  ScrollView,
-} from "react-native";
+import { View, Pressable, StyleSheet, ScrollView } from "react-native";
+import { Text, TextInput } from "../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
@@ -20,7 +14,7 @@ import { generateAndShareInvoice } from "../../../src/lib/invoice";
 import { showAlert } from "../../../src/lib/alert";
 import { SegmentedControl } from "../../../src/components/segmented-control";
 import { Button } from "../../../src/components/button";
-import { can } from "../../../src/lib/permissions";
+import { can, getSalesRules } from "../../../src/lib/permissions";
 import { effectiveUnitPrice, formatQuantity, splitPacks, UnitType } from "../../../src/lib/units";
 import { formatCurrency, isLessThanAmount } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
@@ -74,8 +68,16 @@ function draftKeyFor(businessId: string, userId: string) {
 }
 
 export default function NewOrder() {
-  const { business, permissions } = useBusiness();
+  const { business, permissions, role } = useBusiness();
   const { session } = useAuth();
+  const salesRules = getSalesRules(permissions, role === "Owner");
+  const discountOptions = DISCOUNT_TYPES.filter((d) =>
+    d.value === "flat" ? salesRules.discount_flat : salesRules.discount_percent,
+  );
+  // Each customer's earlier udhaar, so a payment can also clear old balance.
+  const [customerDues, setCustomerDues] = useState<Record<string, number>>({});
+  const [priceText, setPriceText] = useState<Record<string, string>>({});
+  const firstAllowedDiscount = discountOptions[0]?.value;
   const { isConnected } = useNetwork();
   const isDesktop = useIsDesktop();
   const { refresh: refreshOfflineSync } = useOfflineSync();
@@ -99,7 +101,7 @@ export default function NewOrder() {
   // aren't immediately clobbered by re-rendering with the parsed number —
   // that was silently making it impossible to type fractional kg/liter.
   const [qtyText, setQtyText] = useState<Record<string, string>>({});
-  const [discountType, setDiscountType] = useState<"flat" | "percentage">("flat");
+  const [discountType, setDiscountType] = useState<"flat" | "percentage">(firstAllowedDiscount ?? "flat");
   const [discountValue, setDiscountValue] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [amountPaid, setAmountPaid] = useState("0");
@@ -174,6 +176,13 @@ export default function NewOrder() {
     cachedRead(`customer_names_${business.id}`, () =>
       supabase.from("customers").select("id, name").eq("business_id", business.id).order("name"),
     ).then(({ data }) => setCustomers((data as Customer[] | null) ?? []));
+    cachedRead(`customer_dues_${business.id}`, () =>
+      supabase.rpc("get_customers_with_balance", { p_business_id: business.id }),
+    ).then(({ data }) => {
+      const dues: Record<string, number> = {};
+      for (const c of (data as { id: string; total_due: number }[] | null) ?? []) dues[c.id] = Number(c.total_due) || 0;
+      setCustomerDues(dues);
+    });
   }
 
   useEffect(() => {
@@ -257,7 +266,20 @@ export default function NewOrder() {
     setQtyText((prev) => ({ ...prev, [productId]: text }));
     const num = parseFloat(text);
     if (!isNaN(num) && num >= 0) {
-      setCart((prev) => prev.map((c) => (c.product_id === productId ? { ...c, quantity: num } : c)));
+      // Pieces and packs are sold whole; only weight items take fractions.
+      setCart((prev) =>
+        prev.map((c) =>
+          c.product_id === productId ? { ...c, quantity: c.unit_type === "weight" ? num : Math.floor(num) } : c,
+        ),
+      );
+    }
+  }
+
+  function setItemPrice(productId: string, text: string) {
+    setPriceText((prev) => ({ ...prev, [productId]: text }));
+    const num = parseFloat(text);
+    if (!isNaN(num) && num > 0) {
+      setCart((prev) => prev.map((c) => (c.product_id === productId ? { ...c, unit_price: num } : c)));
     }
   }
 
@@ -332,6 +354,9 @@ export default function NewOrder() {
 
   const amountPaidNum = Math.max(0, parseFloat(amountPaid) || 0);
   const due = Math.max(0, total - amountPaidNum);
+  const selectedCustomerDue = customerId && customerId !== "__new__" ? (customerDues[customerId] ?? 0) : 0;
+  // Paid above this order's total goes to the customer's earlier udhaar.
+  const towardOldBalance = customerId ? Math.max(0, amountPaidNum - total) : 0;
   const cashReceivedNum = parseFloat(cashReceived) || 0;
   const changeDue = cashReceivedNum - amountPaidNum;
 
@@ -341,7 +366,7 @@ export default function NewOrder() {
     setCustomerId("");
     setNewCustomerName("");
     setNewCustomerPhone("");
-    setDiscountType("flat");
+    setDiscountType(firstAllowedDiscount ?? "flat");
     setDiscountValue("0");
     setPaymentMethod("cash");
     setAmountPaid("0");
@@ -400,6 +425,36 @@ export default function NewOrder() {
       );
     }
 
+    if (discountNum < 0) return showAlert("Discount", "A discount can't be less than 0.");
+    if (discountNum > 0) {
+      if (discountType === "percentage") {
+        if (!salesRules.discount_percent) return showAlert("Discount", "You are not allowed to give a percentage discount.");
+        if (discountNum > 100) return showAlert("Discount", "A discount can't be more than 100%.");
+        if (salesRules.discount_percent_max != null && discountNum > salesRules.discount_percent_max)
+          return showAlert("Discount", `You can give at most ${salesRules.discount_percent_max}% discount.`);
+      } else {
+        if (!salesRules.discount_flat) return showAlert("Discount", "You are not allowed to give a discount in rupees.");
+        if (discountNum > subtotal) return showAlert("Discount", "The discount can't be more than the order subtotal.");
+        if (salesRules.discount_flat_max != null && discountNum > salesRules.discount_flat_max)
+          return showAlert("Discount", `You can give at most ${formatCurrency(salesRules.discount_flat_max)} discount.`);
+      }
+    }
+    if (!customerId && amountPaidNum > total + 0.005) {
+      return showAlert(
+        "Amount paid",
+        "The amount paid is more than the order total. For cash, enter the money received in the Cash received box to see the change.",
+      );
+    }
+    if (customerId && customerId !== "__new__" && amountPaidNum > total + selectedCustomerDue + 0.005) {
+      return showAlert(
+        "Amount paid",
+        `This customer can pay at most ${formatCurrency(total + selectedCustomerDue)}: this order plus their earlier udhaar.`,
+      );
+    }
+    if (customerId === "__new__" && amountPaidNum > total + 0.005) {
+      return showAlert("Amount paid", "A new customer has no earlier udhaar, so they can pay at most the order total.");
+    }
+
     for (const item of validCart) {
       const product = products.find((p) => p.id === item.product_id);
       if (!product) continue;
@@ -441,7 +496,7 @@ export default function NewOrder() {
             product_name: c.name,
             quantity: c.quantity,
             unit_price_override:
-              c.unit_type === "pack" ? effectiveUnitPrice(c.quantity, cartItemSubtotal(c), c.unit_price) : undefined,
+              c.unit_type === "pack" ? effectiveUnitPrice(c.quantity, cartItemSubtotal(c), c.unit_price) : c.unit_price,
           })),
           paymentMethod,
           amountPaid: amountPaidNum,
@@ -503,7 +558,7 @@ export default function NewOrder() {
         product_id: c.product_id,
         quantity: c.quantity,
         unit_price_override:
-          c.unit_type === "pack" ? effectiveUnitPrice(c.quantity, cartItemSubtotal(c), c.unit_price) : undefined,
+          c.unit_type === "pack" ? effectiveUnitPrice(c.quantity, cartItemSubtotal(c), c.unit_price) : c.unit_price,
       })),
       p_payment_method: paymentMethod,
       p_amount_paid: amountPaidNum,
@@ -737,7 +792,28 @@ export default function NewOrder() {
               </View>
 
               <View style={styles.cartRowBottom}>
-                <Text style={styles.cartSubtotal}>{formatCurrency(subtotalAmt)}</Text>
+                <View>
+                  <Text style={styles.cartSubtotal}>{formatCurrency(subtotalAmt)}</Text>
+                  {salesRules.price && item.unit_type !== "pack" && (
+                    <View style={styles.priceRow}>
+                      <Text style={styles.priceLabel}>Rs.</Text>
+                      <TextInput
+                        style={styles.priceInput}
+                        keyboardType="decimal-pad"
+                        value={priceText[item.product_id] ?? String(item.unit_price)}
+                        onChangeText={(v) => setItemPrice(item.product_id, v)}
+                        onBlur={() =>
+                          setPriceText((prev) => {
+                            const { [item.product_id]: _omit, ...rest } = prev;
+                            return rest;
+                          })
+                        }
+                        selectTextOnFocus
+                      />
+                      <Text style={styles.priceLabel}>{item.unit_type === "weight" ? `/${item.unit}` : "each"}</Text>
+                    </View>
+                  )}
+                </View>
 
                 {item.unit_type === "each" && (
                   <View style={styles.qtyRow}>
@@ -805,15 +881,25 @@ export default function NewOrder() {
         })
       )}
 
-      <Text style={styles.label}>Discount</Text>
-      <SegmentedControl options={DISCOUNT_TYPES} value={discountType} onChange={setDiscountType} />
-      <TextInput
-        style={styles.input}
-        placeholder="Discount amount"
-        keyboardType="decimal-pad"
-        value={discountValue}
-        onChangeText={setDiscountValue}
-      />
+      {discountOptions.length > 0 && (
+        <>
+          <Text style={styles.label}>Discount</Text>
+          <SegmentedControl options={discountOptions} value={discountType} onChange={setDiscountType} />
+          <TextInput
+            style={styles.input}
+            placeholder="Discount amount"
+            keyboardType="decimal-pad"
+            value={discountValue}
+            onChangeText={setDiscountValue}
+          />
+          {discountType === "flat" && salesRules.discount_flat_max != null && (
+            <Text style={styles.fieldHint}>You can give up to {formatCurrency(salesRules.discount_flat_max)}</Text>
+          )}
+          {discountType === "percentage" && salesRules.discount_percent_max != null && (
+            <Text style={styles.fieldHint}>You can give up to {salesRules.discount_percent_max}%</Text>
+          )}
+        </>
+      )}
 
       <TextInput
         style={[styles.input, { height: 70 }]}
@@ -837,6 +923,18 @@ export default function NewOrder() {
           setAmountPaid(v);
         }}
       />
+
+      {selectedCustomerDue > 0 && (
+        <Text style={styles.fieldHint}>
+          Earlier udhaar: {formatCurrency(selectedCustomerDue)}. They can pay up to{" "}
+          {formatCurrency(total + selectedCustomerDue)} now.
+        </Text>
+      )}
+      {towardOldBalance > 0 && (
+        <Text style={[styles.fieldHint, { color: theme.colors.success }]}>
+          {formatCurrency(towardOldBalance)} will go to their earlier udhaar.
+        </Text>
+      )}
 
       {paymentMethod === "cash" && amountPaidNum > 0 && (
         <View style={styles.changeBox}>
@@ -919,6 +1017,19 @@ export default function NewOrder() {
 }
 
 const styles = StyleSheet.create({
+  fieldHint: { color: theme.colors.muted, fontSize: 13, marginTop: -8, marginBottom: theme.spacing.md },
+  priceRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  priceLabel: { color: theme.colors.muted, fontSize: 12 },
+  priceInput: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    width: 72,
+    fontSize: 13,
+    backgroundColor: theme.colors.surface,
+  },
   container: { padding: theme.spacing.lg, backgroundColor: theme.colors.background },
   // Desktop: products on the left, the cart and payment on the right.
   desktopContainer: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing.lg },

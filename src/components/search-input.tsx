@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { View, TextInput, Pressable, Text, StyleSheet } from "react-native";
+import { View, Pressable, StyleSheet } from "react-native";
+import { TextInput, Text } from "./translated";
 import { theme } from "../lib/theme";
 
 // Typing updates the field instantly (localValue), but the caller's

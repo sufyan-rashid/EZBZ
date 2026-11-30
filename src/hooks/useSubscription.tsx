@@ -1,3 +1,4 @@
+import { setSubscriptionActiveForErrors } from "../lib/errors";
 import {
     createContext,
     ReactNode,
@@ -67,6 +68,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
 
   const effectiveStatus = getEffectiveStatus(subscription?.status, subscription?.expiry_date);
   const isActive = effectiveStatus === "active" || effectiveStatus === "trial";
+  if (!loading) setSubscriptionActiveForErrors(isActive);
 
   return (
     <SubscriptionContext.Provider

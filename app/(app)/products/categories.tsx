@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  FlatList,
-  StyleSheet,
-} from "react-native";
+import { View, Pressable, FlatList, StyleSheet } from "react-native";
+import { Text, TextInput } from "../../../src/components/translated";
 import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";

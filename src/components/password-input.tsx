@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, TextInputProps, View } from "react-native";
+import { Pressable, StyleSheet, TextInputProps, View } from "react-native";
+import { TextInput } from "./translated";
 import { theme } from "../lib/theme";
 
 // A password field with an eye button to show or hide what was typed.

@@ -1,19 +1,15 @@
 import { Link } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import * as Linking from "expo-linking";
-import {
-    Platform,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../../src/components/translated";
 import { showAlert } from "../../src/lib/alert";
 import { supabase } from "../../src/lib/supabase";
 import { Button } from "../../src/components/button";
 import { theme } from "../../src/lib/theme";
 import { PasswordInput } from "../../src/components/password-input";
 import { authRedirectUrl, parseHashParams } from "../../src/lib/authRedirect";
+import { LanguagePicker } from "../../src/components/language-picker";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -48,13 +44,21 @@ export default function Login() {
       : null;
 
   useEffect(() => {
-    if (Platform.OS === "web" && typeof window !== "undefined" && window.location.hash) {
-      window.history.replaceState(null, "", window.location.pathname);
-    }
-    if (!confirmedTokens) return;
+    // The router may write the URL again right after mount, so clear the
+    // token part once it has settled too.
+    const clearHash = () => {
+      if (Platform.OS === "web" && typeof window !== "undefined" && window.location.hash) {
+        window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      }
+    };
+    clearHash();
+    const timer = setTimeout(clearHash, 800);
+    if (!confirmedTokens) return () => clearTimeout(timer);
     supabase.auth.setSession(confirmedTokens).then(({ error }) => {
       if (error) setConfirmSignInFailed(true);
+      clearHash();
     });
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkParams]);
 
@@ -96,6 +100,9 @@ export default function Login() {
 
   return (
     <View style={styles.container}>
+      <View style={styles.languageRow}>
+        <LanguagePicker compact />
+      </View>
       <Text style={styles.title}>Welcome to EZBZ</Text>
       {notice && (
         <Text style={[styles.notice, notice.ok ? styles.noticeOk : styles.noticeError]}>{notice.text}</Text>
@@ -121,10 +128,10 @@ export default function Login() {
         style={{ marginTop: theme.spacing.sm }}
       />
       <Link href="/(auth)/forgot-password" style={styles.link}>
-        Forgot password?
+        <Text>Forgot password?</Text>
       </Link>
       <Link href="/(auth)/signup" style={styles.link}>
-        Don&apos;t have an account? Sign up
+        <Text>Don&apos;t have an account? Sign up</Text>
       </Link>
     </View>
   );
@@ -156,6 +163,7 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.md,
     textAlign: "center",
   },
+  languageRow: { alignItems: "center", marginBottom: theme.spacing.xl },
   notice: { padding: theme.spacing.md, borderRadius: theme.radius.md, marginBottom: theme.spacing.md },
   noticeOk: { backgroundColor: "#DCFCE7", color: theme.colors.success },
   noticeError: { backgroundColor: "#FEE2E2", color: theme.colors.error },

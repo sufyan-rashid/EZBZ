@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { Text } from "../../src/components/translated";
 import { supabase } from "../../src/lib/supabase";
 import { showAlert } from "../../src/lib/alert";
 import { useBusiness } from "../../src/hooks/useBusiness";

@@ -1,4 +1,5 @@
-import { View, Text, Pressable, ScrollView, StyleSheet } from "react-native";
+import { View, Pressable, ScrollView, StyleSheet } from "react-native";
+import { Text } from "../../../src/components/translated";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -7,6 +8,7 @@ import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { can } from "../../../src/lib/permissions";
 import { theme } from "../../../src/lib/theme";
+import { LanguagePicker } from "../../../src/components/language-picker";
 
 export default function More() {
   const router = useRouter();
@@ -87,6 +89,11 @@ export default function More() {
           </View>
         ))
       )}
+
+      <View style={styles.group}>
+        <Text style={styles.groupTitle}>Language</Text>
+        <LanguagePicker />
+      </View>
 
       <Pressable style={styles.logoutButton} onPress={handleLogout}>
         <Text style={styles.logoutText}>Log Out</Text>

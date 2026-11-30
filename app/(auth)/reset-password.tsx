@@ -1,6 +1,7 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import { Text } from "../../src/components/translated";
 import * as Linking from "expo-linking";
 import { createClient } from "@supabase/supabase-js";
 import { supabase } from "../../src/lib/supabase";
@@ -155,7 +156,7 @@ export default function ResetPassword() {
         <Text style={styles.title}>Link expired or invalid</Text>
         <Text style={styles.subtitle}>Request a new password reset link and try again.</Text>
         <Link href="/(auth)/forgot-password" style={styles.link}>
-          Back to Forgot Password
+          <Text>Back to Forgot Password</Text>
         </Link>
       </View>
     );

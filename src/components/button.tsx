@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, PressableProps, StyleSheet, Text, TextStyle, ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, PressableProps, StyleSheet, TextStyle, ViewStyle } from "react-native";
+import { Text } from "./translated";
 import { theme } from "../lib/theme";
 
 type Variant = "primary" | "secondary" | "outline" | "danger" | "ghost";
