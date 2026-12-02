@@ -249,6 +249,10 @@ export default function NewProduct() {
         value={stock}
         onChangeText={setStock}
       />
+      <Text style={{ color: theme.colors.muted, fontSize: 13, marginTop: -8, marginBottom: theme.spacing.md }}>
+        Only for stock you already have. When a supplier delivers, use More → Purchases → + Purchase instead, so the
+        stock isn&apos;t counted twice.
+      </Text>
       <TextInput
         style={styles.input}
         placeholder="Low Stock Alert Threshold"
