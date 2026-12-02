@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { RevenueChart, UsagePanel } from "./Insights";
+import { ReminderQueue } from "./ReminderQueue";
 import type { BusinessRow, PaymentRow } from "../lib/types";
 import {
   daysSince,
@@ -53,6 +55,9 @@ export function Overview({ rows, payments, onOpen }: Props) {
         <Stat label="Total collected" value={money(s.allTime)} hint={`${payments.length} payments`} />
         <Stat label="Businesses" value={String(s.total)} hint={`${s.active} active · ${s.trial} trial · ${s.lapsed} lapsed`} />
       </section>
+
+      <RevenueChart payments={payments} />
+      <UsagePanel />
 
       <FollowUp
         title="Expiring in the next 7 days"
@@ -110,6 +115,7 @@ function Stat({ label, value, hint, accent }: { label: string; value: string; hi
 
 type FollowUpProps = {
   title: string;
+  bulk?: boolean;
   empty: string;
   items: { row: BusinessRow; status: ReturnType<typeof effectiveStatus> }[];
   onOpen: (id: string) => void;
@@ -118,11 +124,18 @@ type FollowUpProps = {
 };
 
 function FollowUp({ title, empty, items, onOpen, when, message }: FollowUpProps) {
+  const [queueOpen, setQueueOpen] = useState(false);
   return (
     <section className="card section">
-      <h2>
-        {title} <span className="count">{items.length}</span>
-      </h2>
+      <div className="toolbar-row">
+        <h2>
+          {title} <span className="count">{items.length}</span>
+        </h2>
+        {items.length > 1 && (
+          <button className="btn small whatsapp" onClick={() => setQueueOpen(true)}>Remind all</button>
+        )}
+      </div>
+      {queueOpen && <ReminderQueue items={items.map((x) => x.row)} message={message} onClose={() => setQueueOpen(false)} />}
       {items.length === 0 ? (
         <p className="muted">{empty}</p>
       ) : (

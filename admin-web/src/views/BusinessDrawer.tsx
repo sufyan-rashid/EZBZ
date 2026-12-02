@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "../lib/supabase";
-import type { BusinessRow, PaymentRow, UserRow } from "../lib/types";
+import type { BusinessDetail, BusinessRow, Coupon, PaymentRow, PlanPreset, UserRow } from "../lib/types";
+import { openReceipt } from "../lib/receipt";
 import { addMonths, effectiveStatus, fmtDate, money, relDays, whatsappLink } from "../lib/format";
 import { StatusBadge } from "./StatusBadge";
 import { DangerZone } from "./DangerZone";
 
 const MONTH_OPTIONS = [1, 3, 6, 12];
 const METHODS = ["JazzCash", "EasyPaisa", "Bank transfer", "Cash", "Other"];
-const EDIT_STATUSES = ["trial", "active", "expired", "cancelled"];
+const EDIT_STATUSES = ["trial", "active", "expired", "suspended", "cancelled"];
 
 type Props = {
   row: BusinessRow;
@@ -58,6 +59,10 @@ export function BusinessDrawer({ row, payments, team, onOpenUser, onClose, onSav
           <Fact label="Total paid" value={money(row.total_paid)} />
         </dl>
 
+        <Inside businessId={row.business_id} />
+
+        {hasSubscription && <QuickActions row={row} onSaved={onSaved} />}
+
         {hasSubscription ? (
           <>
             <RecordPayment row={row} onSaved={onSaved} />
@@ -107,6 +112,7 @@ export function BusinessDrawer({ row, payments, team, onOpenUser, onClose, onSav
                     </span>
                   </div>
                   <span className="muted small">until {fmtDate(p.new_expiry_date)}</span>
+                  <button className="btn small ghost" onClick={() => openReceipt(p, row)}>Receipt</button>
                 </li>
               ))}
             </ul>
@@ -130,6 +136,84 @@ export function BusinessDrawer({ row, payments, team, onOpenUser, onClose, onSav
   );
 }
 
+// What's inside the business: stock, customers, sales and the latest orders.
+function Inside({ businessId }: { businessId: string }) {
+  const [d, setD] = useState<BusinessDetail | null>(null);
+  useEffect(() => {
+    supabase.rpc("admin_business_detail", { p_business_id: businessId }).then(({ data }) => setD(data as BusinessDetail));
+  }, [businessId]);
+  if (!d) return null;
+  return (
+    <details className="drawer-section" open>
+      <summary>Inside the business</summary>
+      <dl className="facts">
+        <Fact label="Products" value={String(d.products)} sub={`${d.low_stock} low on stock`} />
+        <Fact label="Customers" value={String(d.customers)} sub={`${money(d.receivables)} udhaar`} />
+        <Fact label="Sales, 30 days" value={money(d.sales_30d)} sub={`${money(d.sales_all)} all time`} />
+        <Fact label="Returns, 30 days" value={money(d.returns_30d)} />
+        <Fact label="Expenses, 30 days" value={money(d.expenses_30d)} />
+        <Fact label="Purchases, 30 days" value={money(d.purchases_30d)} sub={`${d.suppliers} suppliers`} />
+      </dl>
+      {d.recent_orders.length > 0 && (
+        <ul className="list compact">
+          {d.recent_orders.map((o) => (
+            <li key={o.order_number + o.created_at}>
+              <div className="list-main static">
+                <strong>{o.order_number} · {money(o.total)}</strong>
+                <span className="muted">{o.customer ?? "Walk-in"} · {fmtDate(o.created_at)}{o.status !== "completed" ? ` · ${o.status}` : ""}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+// One-click changes: a week more trial, or pausing the business.
+function QuickActions({ row, onSaved }: { row: BusinessRow; onSaved: Props["onSaved"] }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const status = effectiveStatus(row.status, row.expiry_date);
+
+  async function update(newStatus: string, expiry: string | null, done: string) {
+    setBusy(true);
+    const { error } = await supabase.rpc("admin_update_subscription", {
+      p_business_id: row.business_id, p_status: newStatus, p_expiry_date: expiry, p_amount: null, p_max_users: null,
+    });
+    setBusy(false);
+    setMsg(error ? error.message : done);
+    if (!error) await onSaved();
+  }
+
+  function addWeek() {
+    const base = row.expiry_date && new Date(row.expiry_date) > new Date() ? new Date(row.expiry_date) : new Date();
+    base.setDate(base.getDate() + 7);
+    update(status === "active" ? "active" : "trial", base.toISOString(), `Extended to ${fmtDate(base.toISOString())}.`);
+  }
+
+  return (
+    <section className="drawer-section">
+      <h2>Quick actions</h2>
+      <div className="row-actions">
+        <button className="btn" disabled={busy} onClick={addWeek}>+7 days</button>
+        {status === "suspended" ? (
+          <button className="btn" disabled={busy} onClick={() => update("active", row.expiry_date, "Turned back on.")}>Turn back on</button>
+        ) : (
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() => window.confirm(`Suspend ${row.business_name}? Their team can't use the app until you turn it back on.`) && update("suspended", row.expiry_date, "Suspended.")}
+          >
+            Suspend
+          </button>
+        )}
+      </div>
+      {msg && <p className="muted small">{msg}</p>}
+    </section>
+  );
+}
+
 function Fact({ label, value, sub, extra }: { label: string; value: string; sub?: string; extra?: ReactNode }) {
   return (
     <div className="fact">
@@ -148,9 +232,20 @@ function RecordPayment({ row, onSaved }: { row: BusinessRow; onSaved: Props["onS
   const [amount, setAmount] = useState(monthlyPrice > 0 ? String(monthlyPrice) : "");
   const [method, setMethod] = useState(METHODS[0]);
   const [reference, setReference] = useState("");
+  const [couponCode, setCouponCode] = useState("");
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ amount: number; until: string } | null>(null);
+
+  useEffect(() => {
+    supabase.rpc("admin_list_coupons").then(({ data }) => setCoupons(((data ?? []) as Coupon[]).filter((c) => c.active)));
+  }, []);
+  const coupon = coupons.find((c) => c.code === couponCode.trim().toUpperCase());
+  const gross = Number(amount) || 0;
+  const discount = coupon
+    ? Math.min(gross, coupon.percent_off ? Math.round((gross * coupon.percent_off) / 100) : Number(coupon.amount_off ?? 0))
+    : 0;
 
   const base = row.expiry_date && new Date(row.expiry_date) > new Date() ? new Date(row.expiry_date) : new Date();
   const previewExpiry = addMonths(base, months);
@@ -162,7 +257,11 @@ function RecordPayment({ row, onSaved }: { row: BusinessRow; onSaved: Props["onS
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const value = Number(amount);
+    const value = Math.round((Number(amount) - discount) * 100) / 100;
+    if (couponCode.trim() && !coupon) {
+      setError("That coupon doesn't exist or is turned off.");
+      return;
+    }
     if (!(value > 0)) {
       setError("Enter the amount received.");
       return;
@@ -176,6 +275,8 @@ function RecordPayment({ row, onSaved }: { row: BusinessRow; onSaved: Props["onS
       p_months: months,
       p_method: method,
       p_reference: reference,
+      p_coupon_code: coupon ? coupon.code : null,
+      p_discount: discount,
     });
     setBusy(false);
     if (error) {
@@ -224,7 +325,15 @@ function RecordPayment({ row, onSaved }: { row: BusinessRow; onSaved: Props["onS
           Reference / TID (optional)
           <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="e.g. JazzCash TID" />
         </label>
+        <label>
+          Coupon (optional)
+          <input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="e.g. FIRST50" list="coupon-codes" />
+          <datalist id="coupon-codes">
+            {coupons.map((c) => <option key={c.code} value={c.code} />)}
+          </datalist>
+        </label>
         <p className="preview full">
+          {discount > 0 && <>Coupon {coupon?.code}: -{money(discount)} · They pay <strong>{money(gross - discount)}</strong> · </>}
           New expiry: <strong>{fmtDate(previewExpiry.toISOString())}</strong>
         </p>
         {error && <p className="error full">{error}</p>}
@@ -250,6 +359,10 @@ function ManualEdit({ row, onSaved }: { row: BusinessRow; onSaved: Props["onSave
   const [price, setPrice] = useState(String(row.amount ?? 0));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [presets, setPresets] = useState<PlanPreset[]>([]);
+  useEffect(() => {
+    supabase.rpc("admin_list_plan_presets").then(({ data }) => setPresets((data ?? []) as PlanPreset[]));
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -286,6 +399,23 @@ function ManualEdit({ row, onSaved }: { row: BusinessRow; onSaved: Props["onSave
     <details className="drawer-section">
       <summary>Edit subscription manually</summary>
       <p className="muted small">For corrections, trials and free extensions. No payment is recorded.</p>
+      {presets.length > 0 && (
+        <div className="chips" style={{ marginBottom: 12 }}>
+          {presets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="chip"
+              onClick={() => {
+                setMaxUsers(String(p.seats));
+                setPrice(String(p.price));
+              }}
+            >
+              {p.name} <span>{p.seats} seats · {money(p.price)}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <form className="form-grid" onSubmit={submit}>
         <label>
           Status

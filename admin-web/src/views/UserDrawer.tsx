@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import type { UserRow } from "../lib/types";
 import { fmtDate, relDays } from "../lib/format";
@@ -10,6 +10,49 @@ type Props = {
   onOpenBusiness: (businessId: string) => void;
   onDeleted: () => Promise<void> | void;
 };
+
+// Help someone back into their account: fix their email, or email them a
+// password reset link.
+function AccountHelp({ user, onSaved }: { user: UserRow; onSaved: () => Promise<void> | void }) {
+  const [email, setEmail] = useState(user.email ?? "");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function changeEmail(e: FormEvent) {
+    e.preventDefault();
+    if (!window.confirm(`Change login email to ${email}? They will log in with the new email from now on.`)) return;
+    setBusy(true);
+    const { error } = await supabase.rpc("admin_update_user_email", { p_user_id: user.user_id, p_email: email });
+    setBusy(false);
+    setMsg(error ? { ok: false, text: error.message.replace(/^[A-Z_]+:\s*/, "") } : { ok: true, text: "Email changed." });
+    if (!error) await onSaved();
+  }
+
+  async function sendReset() {
+    if (!user.email) return;
+    setBusy(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(user.email, {
+      redirectTo: "https://ezbz-ruby.vercel.app/reset-password",
+    });
+    setBusy(false);
+    setMsg(error ? { ok: false, text: error.message } : { ok: true, text: `Password reset email sent to ${user.email}.` });
+  }
+
+  return (
+    <details className="drawer-section">
+      <summary>Account help</summary>
+      <form className="form-grid" onSubmit={changeEmail}>
+        <label className="full">
+          Login email
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <button className="btn" disabled={busy || email.trim().toLowerCase() === (user.email ?? "").toLowerCase()}>Change email</button>
+        <button type="button" className="btn" disabled={busy || !user.email} onClick={sendReset}>Send password reset</button>
+        {msg && <p className={`${msg.ok ? "success" : "error"} full`}>{msg.text}</p>}
+      </form>
+    </details>
+  );
+}
 
 export function UserDrawer({ user, onClose, onOpenBusiness, onDeleted }: Props) {
   useEffect(() => {
@@ -61,7 +104,16 @@ export function UserDrawer({ user, onClose, onOpenBusiness, onDeleted }: Props) 
             <dt>Access</dt>
             <dd>{user.is_platform_admin ? "EZBZ admin" : "App user"}</dd>
           </div>
+          <div className="fact">
+            <dt>App</dt>
+            <dd>
+              {user.app_version ? `v${user.app_version} · ${user.platform ?? ""}` : "Old version or never opened"}
+              <div className="muted small">{user.last_seen_at ? `seen ${relDays(user.last_seen_at)}` : ""}</div>
+            </dd>
+          </div>
         </dl>
+
+        <AccountHelp user={user} onSaved={onDeleted} />
 
         <section className="drawer-section">
           <h2>Businesses ({user.businesses.length})</h2>

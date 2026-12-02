@@ -1,5 +1,6 @@
 import type { PaymentRow } from "../lib/types";
 import { fmtDate, isThisMonth, money } from "../lib/format";
+import { downloadCsv } from "../lib/csv";
 
 export function Payments({ payments, onOpen }: { payments: PaymentRow[]; onOpen: (id: string) => void }) {
   const sum = (list: PaymentRow[]) => list.reduce((s, p) => s + Number(p.amount), 0);
@@ -27,7 +28,24 @@ export function Payments({ payments, onOpen }: { payments: PaymentRow[]; onOpen:
       </section>
 
       <section className="card section">
-        <h2>Payment history</h2>
+        <div className="toolbar-row">
+          <h2>Payment history</h2>
+          <button
+            className="btn small"
+            onClick={() =>
+              downloadCsv(
+                "ezbz-payments.csv",
+                ["Date", "Business", "Amount", "Months", "Method", "Reference", "Coupon", "Discount", "Valid until"],
+                payments.map((p) => [
+                  p.created_at.slice(0, 10), p.business_name, p.amount, p.months, p.method, p.reference,
+                  p.coupon_code ?? "", p.discount_amount ?? 0, p.new_expiry_date.slice(0, 10),
+                ]),
+              )
+            }
+          >
+            Export CSV
+          </button>
+        </div>
         {payments.length === 0 ? (
           <p className="muted">
             No payments recorded yet. Open a business and use “Record payment” when a customer pays.

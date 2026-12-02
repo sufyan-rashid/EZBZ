@@ -1,4 +1,4 @@
-export type Status = "active" | "trial" | "expired" | "cancelled" | "pending";
+export type Status = "active" | "trial" | "expired" | "cancelled" | "pending" | "suspended";
 
 export const STATUS_LABEL: Record<Status, string> = {
   active: "Active",
@@ -6,6 +6,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   expired: "Expired",
   cancelled: "Cancelled",
   pending: "No subscription",
+  suspended: "Suspended",
 };
 
 // Same rule as the server's business_subscription_active() and the app's
@@ -13,6 +14,7 @@ export const STATUS_LABEL: Record<Status, string> = {
 export function effectiveStatus(status: string | null, expiry: string | null): Status {
   if (!status || status === "pending") return "pending";
   if (status === "cancelled") return "cancelled";
+  if (status === "suspended") return "suspended";
   if (status === "expired") return "expired";
   if (expiry && new Date(expiry).getTime() <= Date.now()) return "expired";
   return status === "active" ? "active" : "trial";

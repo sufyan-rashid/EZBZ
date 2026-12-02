@@ -7,12 +7,14 @@ import { Payments } from "./views/Payments";
 import { BusinessDrawer } from "./views/BusinessDrawer";
 import { Users } from "./views/Users";
 import { UserDrawer } from "./views/UserDrawer";
+import { Tools } from "./views/Tools";
 
 const TABS = [
   { key: "overview", label: "Overview" },
   { key: "businesses", label: "Businesses" },
   { key: "users", label: "Users" },
   { key: "payments", label: "Payments" },
+  { key: "tools", label: "Tools" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
@@ -90,6 +92,7 @@ export function Panel({ email }: { email: string }) {
         {tab === "businesses" && <Businesses rows={rows} onOpen={setOpenId} />}
         {tab === "users" && <Users users={users} onOpen={setOpenUserId} />}
         {tab === "payments" && <Payments payments={payments} onOpen={setOpenId} />}
+        {tab === "tools" && <Tools />}
       </main>
 
       {openRow && (

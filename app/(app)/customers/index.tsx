@@ -74,6 +74,13 @@ export default function CustomersList() {
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <SearchInput style={styles.search} placeholder="Search name or phone..." value={search} onChangeText={setSearch} />
+        <Button
+          title="Reminders"
+          size="sm"
+          variant="outline"
+          onPress={() => router.push("/(app)/customers/reminders", { withAnchor: true })}
+          style={{ marginRight: theme.spacing.sm }}
+        />
         {canAdd && <Button title="+ Add" size="sm" onPress={() => router.push("/(app)/customers/new")} />}
       </View>
       {pendingCustomerCount + pendingPaymentCount > 0 && (

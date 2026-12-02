@@ -27,6 +27,10 @@ export default function MoreLayout() {
       <Stack.Screen name="team/invite" options={{ title: t("Invite Team Member") }} />
       <Stack.Screen name="team/[id]" options={{ title: t("Edit Permissions") }} />
       <Stack.Screen name="pending-sync" options={{ title: t("Pending Sync") }} />
+      <Stack.Screen name="purchases/index" options={{ title: t("Purchases & Suppliers") }} />
+      <Stack.Screen name="purchases/new" options={{ title: t("New Purchase") }} />
+      <Stack.Screen name="purchases/supplier-new" options={{ title: t("Add Supplier") }} />
+      <Stack.Screen name="purchases/supplier/[id]" options={{ title: t("Supplier") }} />
     </Stack>
   );
 }

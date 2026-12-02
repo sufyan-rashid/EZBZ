@@ -30,6 +30,8 @@ export type PaymentRow = {
   reference: string | null;
   new_expiry_date: string;
   created_at: string;
+  coupon_code?: string | null;
+  discount_amount?: number | null;
 };
 
 export type UserBusiness = { business_id: string; name: string; role: string; joined_at: string };
@@ -43,4 +45,44 @@ export type UserRow = {
   email_confirmed: boolean;
   is_platform_admin: boolean;
   businesses: UserBusiness[];
+  app_version: string | null;
+  platform: string | null;
+  last_seen_at: string | null;
+};
+
+export type Announcement = { id: string; title: string; body: string | null; active: boolean; expires_at: string | null; created_at: string };
+export type Coupon = {
+  code: string;
+  percent_off: number | null;
+  amount_off: number | null;
+  max_uses: number | null;
+  used_count: number;
+  expires_at: string | null;
+  active: boolean;
+  note: string | null;
+};
+export type PlanPreset = { id: string; name: string; seats: number; price: number };
+export type BusinessDetail = {
+  products: number;
+  low_stock: number;
+  customers: number;
+  suppliers: number;
+  sales_30d: number;
+  sales_all: number;
+  returns_30d: number;
+  expenses_30d: number;
+  receivables: number;
+  purchases_30d: number;
+  recent_orders: { order_number: string; total: number; status: string; created_at: string; customer: string | null }[];
+};
+export type UsageStats = {
+  daily: { day: string; businesses: number; orders: number }[];
+  businesses: number;
+  active_7d: number;
+  active_30d: number;
+  ever_paid: number;
+  paying_now: number;
+  trial_now: number;
+  churned: number;
+  trial_lapsed: number;
 };

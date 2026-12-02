@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
+import { downloadCsv } from "../lib/csv";
 import type { BusinessRow } from "../lib/types";
 import { effectiveStatus, fmtDate, money, relDays, STATUS_LABEL, type Status } from "../lib/format";
 import { StatusBadge } from "./StatusBadge";
 
-const FILTERS: (Status | "all")[] = ["all", "active", "trial", "expired", "cancelled", "pending"];
+const FILTERS: (Status | "all")[] = ["all", "active", "trial", "expired", "suspended", "cancelled", "pending"];
 
 export function Businesses({ rows, onOpen }: { rows: BusinessRow[]; onOpen: (id: string) => void }) {
   const [query, setQuery] = useState("");
@@ -27,6 +28,24 @@ export function Businesses({ rows, onOpen }: { rows: BusinessRow[]; onOpen: (id:
   return (
     <section className="card section">
       <div className="toolbar">
+        <div className="toolbar-row">
+          <span className="muted small">{visible.length} shown</span>
+          <button
+            className="btn small"
+            onClick={() =>
+              downloadCsv(
+                "ezbz-businesses.csv",
+                ["Business", "Phone", "Owner", "Owner email", "Status", "Expires", "Price/month", "Users", "Seats", "Orders 30d", "Total paid", "Joined"],
+                visible.map(({ row, status }) => [
+                  row.business_name, row.business_phone, row.owner_name, row.owner_email, status, row.expiry_date?.slice(0, 10),
+                  row.amount, row.member_count, row.max_users, row.orders_last_30d, row.total_paid, row.created_at.slice(0, 10),
+                ]),
+              )
+            }
+          >
+            Export CSV
+          </button>
+        </div>
         <input
           className="search"
           placeholder="Search business, owner, email or phone"

@@ -205,3 +205,20 @@ details.drawer-section summary { cursor: pointer; font-weight: 700; font-size: 1
 .btn.danger { background: var(--expired); border-color: var(--expired); color: #fff; }
 .danger-zone summary { color: var(--expired); }
 .chip.static { cursor: default; }
+
+/* Toolbars, charts, modals */
+.toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toolbar-row h2 { margin-bottom: 0; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge.suspended { color: var(--cancelled); background: var(--cancelled-bg); }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 180px; margin-top: 12px; }
+.small-bars { height: 90px; gap: 2px; }
+.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 100%; }
+.bar { width: 70%; background: var(--border); border-radius: 4px 4px 0 0; }
+.small-bars .bar { width: 100%; background: var(--primary); opacity: .7; border-radius: 2px 2px 0 0; }
+.bar.current { background: var(--primary); }
+.bar-value { font-size: 11px; color: var(--muted); margin-bottom: 4px; white-space: nowrap; }
+.bar-label { font-size: 11px; color: var(--muted); margin-top: 6px; }
+.usage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+.modal { width: min(520px, calc(100vw - 32px)); margin: 10vh auto 0; }
+.message-preview { white-space: pre-wrap; font-family: inherit; background: var(--bg); border-radius: 8px; padding: 10px; font-size: 13px; }

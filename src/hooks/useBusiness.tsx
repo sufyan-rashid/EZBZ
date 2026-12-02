@@ -12,7 +12,7 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "./useAuth";
 import NetInfo from "@react-native-community/netinfo";
 import { cachedRead } from "../lib/offlineCache";
-import { GranularPermissions } from "../lib/permissions";
+import { fullAccessPermissions, GranularPermissions } from "../lib/permissions";
 
 const ACTIVE_BUSINESS_KEY = "ezbz_active_business_id";
 
@@ -156,7 +156,8 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     <BusinessContext.Provider
       value={{
         business: active?.business ?? null,
-        permissions: active?.permissions ?? {},
+        permissions:
+          active?.role === "Owner" ? { ...fullAccessPermissions(), ...(active?.permissions ?? {}) } : (active?.permissions ?? {}),
         memberId: active?.memberId ?? null,
         role: active?.role ?? null,
         isPlatformAdmin,

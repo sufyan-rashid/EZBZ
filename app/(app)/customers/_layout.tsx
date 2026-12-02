@@ -15,6 +15,7 @@ export default function CustomersLayout() {
       <Stack.Screen name="index" options={{ title: t("Customers") }} />
       <Stack.Screen name="new" options={{ title: t("Add Customer") }} />
       <Stack.Screen name="[id]" options={{ title: t("Customer") }} />
+      <Stack.Screen name="reminders" options={{ title: t("Udhaar Reminders") }} />
     </Stack>
   );
 }

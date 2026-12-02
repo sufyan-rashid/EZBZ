@@ -14,6 +14,8 @@ import { getLandingRoute } from "../src/lib/permissions";
 import { theme } from "../src/lib/theme";
 import { useIsDesktop } from "../src/hooks/useIsDesktop";
 import { LanguageProvider } from "../src/lib/i18n";
+import Constants from "expo-constants";
+import { supabase } from "../src/lib/supabase";
 
 function RootLayoutNav() {
   const { session, loading: authLoading } = useAuth();
@@ -29,6 +31,19 @@ function RootLayoutNav() {
   const router = useRouter();
 
   const landingRoute = getLandingRoute(permissions);
+
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (!userId) return;
+    supabase
+      .rpc("report_app_client", {
+        p_version: Constants.expoConfig?.version ?? "unknown",
+        p_platform: Platform.OS,
+      })
+      .then(({ error }) => {
+        if (error) console.log("Version report failed:", error.message);
+      });
+  }, [userId]);
 
   // Blank the app only for the very first load. Later reloads (saving
   // settings, uploading a logo, a session refresh) used to unmount the whole

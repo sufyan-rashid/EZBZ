@@ -34,6 +34,7 @@ export default function More() {
           show: true,
         },
         { name: "Expenses", route: "/(app)/more/expenses", show: can(permissions, "expenses", "view") },
+        { name: "Purchases & Suppliers", route: "/(app)/more/purchases", show: can(permissions, "purchases", "view") },
         { name: "Inventory", route: "/(app)/more/inventory", show: can(permissions, "inventory", "view") },
         { name: "Returns", route: "/(app)/more/returns", show: can(permissions, "returns", "view") },
         { name: "Reports", route: "/(app)/more/reports", show: can(permissions, "reports", "view") },

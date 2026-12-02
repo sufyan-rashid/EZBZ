@@ -14,6 +14,11 @@ import { PAYMENT_METHOD_LABELS } from "../../../src/lib/invoice";
 import { theme } from "../../../src/lib/theme";
 import { monoFont, tabularNums } from "../../../src/lib/fonts";
 import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Linking } from "react-native";
+
+const DISMISSED_KEY = "ezbz_dismissed_announcements";
+type Announcement = { id: string; title: string; body: string | null };
 
 type Stats = {
   today_sales: number;
@@ -75,6 +80,8 @@ export default function Dashboard() {
   const [lowStockCount, setLowStockCount] = useState(0);
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
   const [noReceiptToday, setNoReceiptToday] = useState({ count: 0, amount: 0 });
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     if (!business) return;
@@ -112,6 +119,18 @@ export default function Dashboard() {
       .limit(5);
     if (recentError) console.log("Error fetching recent orders:", recentError.message);
     setRecentOrders((recentData as any) ?? []);
+
+    const { data: news } = await supabase
+      .from("announcements")
+      .select("id, title, body")
+      .order("created_at", { ascending: false })
+      .limit(3);
+    setAnnouncements((news as Announcement[] | null) ?? []);
+    try {
+      setDismissed(JSON.parse((await AsyncStorage.getItem(DISMISSED_KEY)) ?? "[]"));
+    } catch {
+      setDismissed([]);
+    }
 
     if (can(permissions, "returns", "view")) {
       const startOfToday = new Date();
@@ -162,8 +181,45 @@ export default function Dashboard() {
       ? pendingParts[0]
       : `${pendingParts.slice(0, -1).join(", ")} and ${pendingParts[pendingParts.length - 1]}`;
 
+  function dismiss(id: string) {
+    const next = [...dismissed, id];
+    setDismissed(next);
+    AsyncStorage.setItem(DISMISSED_KEY, JSON.stringify(next)).catch(() => {});
+  }
+
+  // Today's figures as a WhatsApp message the owner can send to themselves
+  // (or a partner) at closing time.
+  function shareSummary() {
+    const lines = [
+      `*${business?.name ?? "EZBZ"}* — ${dateLabel}`,
+      `Sales: ${formatCurrency(stats?.today_sales ?? 0)} (${stats?.today_orders ?? 0} orders)`,
+      todayReturns > 0 ? `Returns: ${formatCurrency(todayReturns)}` : null,
+      canSeeFinancials ? `Expenses: ${formatCurrency(stats?.today_expenses ?? 0)}` : null,
+      canSeeFinancials ? `Profit: ${formatCurrency(stats?.today_profit ?? 0)}` : null,
+      ...Object.entries(stats?.payment_breakdown ?? {}).map(
+        ([m, a]) => `${PAYMENT_METHOD_LABELS[m] ?? m}: ${formatCurrency(a as number)}`,
+      ),
+      canSeeFinancials ? `Udhaar (total): ${formatCurrency(stats?.total_outstanding ?? 0)}` : null,
+      lowStockCount > 0 ? `Low stock: ${lowStock.map((p) => p.name).join(", ")}` : null,
+      "— EZBZ",
+    ].filter(Boolean);
+    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`);
+  }
+
   const notices = (
     <>
+      {announcements
+        .filter((a) => !dismissed.includes(a.id))
+        .map((a) => (
+          <Notice
+            key={a.id}
+            icon="megaphone-outline"
+            color={theme.colors.primary}
+            text={a.body ? `${a.title}: ${a.body}` : a.title}
+            action="Hide"
+            onPress={() => dismiss(a.id)}
+          />
+        ))}
       {!isConnected && (
         <Notice
           icon="cloud-offline-outline"
@@ -472,6 +528,15 @@ export default function Dashboard() {
           {dateLabel}
         </Text>
       </View>
+      <Pressable
+        style={({ pressed }) => [styles.shareButton, pressed && styles.pressed]}
+        onPress={shareSummary}
+        accessibilityRole="button"
+        accessibilityLabel="Share today's summary on WhatsApp"
+      >
+        <Ionicons name="logo-whatsapp" size={16} color={theme.colors.textSecondary} />
+        {isDesktop && <Text style={styles.shareText}>Share today</Text>}
+      </Pressable>
       {!isDesktop && canAddOrder && (
         <Pressable
           style={({ pressed }) => [styles.newSale, pressed && styles.pressed]}
@@ -677,6 +742,19 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.primary,
   },
   newSaleText: { color: "#fff", fontSize: 14, fontWeight: "500" },
+  shareButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+    marginLeft: "auto",
+  },
+  shareText: { fontSize: 14, color: theme.colors.text },
 
   // Notices
   notice: {

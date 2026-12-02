@@ -50,7 +50,14 @@ export default function SubscriptionExpired() {
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Your subscription has expired</Text>
+      <Text style={styles.title}>
+        {effectiveStatus === "suspended" ? "This account is on hold" : "Your subscription has expired"}
+      </Text>
+      {effectiveStatus === "suspended" && (
+        <Text style={{ color: theme.colors.muted, marginBottom: theme.spacing.md }}>
+          EZBZ has paused this business. Contact EZBZ support on WhatsApp to turn it back on.
+        </Text>
+      )}
       <Text style={styles.subtitle}>Your business data is safe.</Text>
 
       <View style={styles.card}>
