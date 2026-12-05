@@ -753,10 +753,12 @@ export const STRINGS: Record<string, [string, string]> = {
   "Pay by {n}/{n}/{n}": ["ادائیگی کی تاریخ {n}/{n}/{n}", "Ada karni hai {n}/{n}/{n} tak"],
   "Repeat last purchase": ["پچھلی خریداری دوبارہ", "Pichli khareed dobara"],
   // Barcode scanning
+  "Keep the barcode in the box, about 15 cm away": ["بارکوڈ کو ڈبے کے اندر رکھیں، تقریباً 15 سینٹی میٹر دور", "Barcode ko dabbe ke andar rakhein, taqreeban 15 cm door"],
+  "Blurry? Tap the picture to focus": ["دھندلا ہے؟ فوکس کے لیے تصویر پر ٹیپ کریں", "Dhundla hai? Focus ke liye tasveer pe tap karein"],
+  "The camera could not start. Close other apps using it and try again.": ["کیمرہ نہیں کھل سکا۔ کیمرہ استعمال کرنے والی دوسری ایپس بند کر کے دوبارہ کوشش کریں۔", "Camera nahi khul saka. Camera use karne wali doosri apps band kar ke dobara koshish karein."],
   "Barcode (optional)": ["بارکوڈ (اختیاری)", "Barcode (zaroori nahi)"],
   "Allow the camera to scan product barcodes.": ["پروڈکٹ کا بارکوڈ اسکین کرنے کے لیے کیمرے کی اجازت دیں۔", "Barcode scan karne ke liye camera ki ijazat dein."],
   "Allow camera": ["کیمرے کی اجازت دیں", "Camera ki ijazat dein"],
-  "Point the camera at the barcode": ["کیمرہ بارکوڈ کی طرف کریں", "Camera barcode ki taraf karein"],
   "New barcode": ["نیا بارکوڈ", "Naya barcode"],
   "No product has this barcode yet. Enter its name and price to add it.": ["یہ بارکوڈ ابھی کسی پروڈکٹ سے نہیں جڑا۔ نام اور قیمت لکھ کر شامل کریں۔", "Yeh barcode abhi kisi product se nahi juda. Naam aur qeemat likh kar add karein."],
   "Not found": ["نہیں ملا", "Nahi mila"],

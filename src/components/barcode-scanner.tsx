@@ -1,13 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import { CameraView, useCameraPermissions, type BarcodeType } from "expo-camera";
-import { useRef, useState } from "react";
+import { useCameraPermissions } from "expo-camera";
+import { useCallback, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Vibration, View } from "react-native";
 import { Text, TextInput } from "./translated";
 import { Button } from "./button";
 import { theme } from "../lib/theme";
-
-// Product barcodes seen in Pakistani shops, plus QR for shop-made labels.
-const TYPES: BarcodeType[] = ["ean13", "ean8", "upc_a", "upc_e", "code128", "code39", "code93", "itf14", "codabar", "qr"];
+import { CameraFeed } from "./camera-feed";
 
 type Props = {
   visible: boolean;
@@ -22,7 +20,9 @@ type Props = {
 export function BarcodeScanner({ visible, onClose, onScan, continuous = false }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
+  const [hasTorch, setHasTorch] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const onTorchAvailable = useCallback((ok: boolean) => setHasTorch(ok), []);
   const last = useRef<{ code: string; at: number }>({ code: "", at: 0 });
 
   function handle(code: string) {
@@ -50,16 +50,16 @@ export function BarcodeScanner({ visible, onClose, onScan, continuous = false }:
           </View>
         ) : (
           <>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              enableTorch={torch}
-              barcodeScannerSettings={{ barcodeTypes: TYPES }}
-              onBarcodeScanned={visible ? (r) => r.data && handle(String(r.data).trim()) : undefined}
+            <CameraFeed
+              torch={torch}
+              onCode={handle}
+              onTorchAvailable={onTorchAvailable}
+              onError={() => setMessage("The camera could not start. Close other apps using it and try again.")}
             />
             <View style={styles.frameWrap} pointerEvents="none">
               <View style={styles.frame} />
-              <Text style={styles.hint}>Point the camera at the barcode</Text>
+              <Text style={styles.hint}>Keep the barcode in the box, about 15 cm away</Text>
+              {Platform.OS === "web" && <Text style={styles.hint}>Blurry? Tap the picture to focus</Text>}
             </View>
             {message && (
               <View style={styles.toast} pointerEvents="none">
@@ -67,9 +67,13 @@ export function BarcodeScanner({ visible, onClose, onScan, continuous = false }:
               </View>
             )}
             <View style={styles.bar}>
-              {Platform.OS !== "web" && (
-                <Pressable style={styles.round} onPress={() => setTorch((t) => !t)} accessibilityLabel="Torch">
-                  <Ionicons name={torch ? "flash" : "flash-outline"} size={22} color="#fff" />
+              {hasTorch && (
+                <Pressable
+                  style={[styles.round, torch && styles.roundOn]}
+                  onPress={() => setTorch((t) => !t)}
+                  accessibilityLabel="Flash light"
+                >
+                  <Ionicons name={torch ? "flash" : "flash-outline"} size={22} color={torch ? "#0B1B4D" : "#fff"} />
                 </Pressable>
               )}
               <Button title="Done" onPress={onClose} style={{ flex: 1 }} />
@@ -134,6 +138,7 @@ const styles = StyleSheet.create({
   toastText: { color: "#0B1B4D", backgroundColor: "#fff", fontWeight: "600", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, overflow: "hidden" },
   bar: { position: "absolute", left: 16, right: 16, bottom: 32, flexDirection: "row", alignItems: "center", gap: 12 },
   round: { width: 48, height: 48, borderRadius: 24, backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" },
+  roundOn: { backgroundColor: "#FFB020" },
   fieldRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: theme.spacing.md },
   field: {
     flex: 1,
