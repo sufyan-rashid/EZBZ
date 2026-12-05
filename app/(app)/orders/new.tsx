@@ -20,6 +20,7 @@ import { formatCurrency, isLessThanAmount } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
 import { cachedRead, isNetworkError } from "../../../src/lib/offlineCache";
 import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
+import { BarcodeField, BarcodeScanner, ScanButton } from "../../../src/components/barcode-scanner";
 
 const PAYMENT_METHODS = [
   { label: "Cash", value: "cash" },
@@ -104,6 +105,8 @@ export default function NewOrder() {
   const [newProductPrice, setNewProductPrice] = useState("");
   const [newProductCost, setNewProductCost] = useState("");
   const [newProductQty, setNewProductQty] = useState("1");
+  const [newProductSku, setNewProductSku] = useState("");
+  const [scanning, setScanning] = useState(false);
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   // Raw text per cart row's quantity field, kept separate from the parsed
@@ -289,8 +292,8 @@ export default function NewOrder() {
     });
   }, [business?.id]);
 
-  const filteredProducts = products.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase()),
+  const filteredProducts = products.filter(
+    (p) => p.name.toLowerCase().includes(search.toLowerCase()) || (!!p.sku && p.sku.toLowerCase() === search.trim().toLowerCase()),
   );
 
   function addToCart(p: Product) {
@@ -408,11 +411,13 @@ export default function NewOrder() {
         cost_price: cost,
         stock_quantity: qty,
         low_stock_threshold: 5,
+        sku: newProductSku.trim() || null,
       })
-      .select("id, name, selling_price, stock_quantity")
+      .select("id, name, sku, selling_price, stock_quantity")
       .single();
     setCreatingProduct(false);
     if (error) {
+      if (error.code === "23505") return showAlert("Barcode in use", "Another product already has this barcode.");
       showAlert("Error", error.message);
       return;
     }
@@ -427,7 +432,30 @@ export default function NewOrder() {
     setNewProductPrice("");
     setNewProductCost("");
     setNewProductQty("1");
+    setNewProductSku("");
     setAddingProduct(false);
+  }
+
+  // A scanned barcode (camera or a USB/Bluetooth scanner): add the product
+  // that has it, or offer to create one with the barcode filled in.
+  function handleBarcode(code: string): string {
+    const q = code.trim().toLowerCase();
+    const match = products.find((p) => (p.sku ?? "").trim().toLowerCase() === q);
+    if (match) {
+      addToCart(match);
+      setSearch("");
+      return `+ ${match.name}`;
+    }
+    setScanning(false);
+    setSearch("");
+    if (canAddProduct) {
+      setNewProductSku(code.trim());
+      setAddingProduct(true);
+      showAlert("New barcode", "No product has this barcode yet. Enter its name and price to add it.");
+    } else {
+      showAlert("Not found", "No product has this barcode.");
+    }
+    return code;
   }
 
   const validCart = cart.filter((c) => c.quantity > 0);
@@ -940,6 +968,7 @@ export default function NewOrder() {
             value={newProductCost}
             onChangeText={setNewProductCost}
           />
+          <BarcodeField value={newProductSku} onChangeText={setNewProductSku} />
           <View style={{ flexDirection: "row" }}>
             <Button
               title={creatingProduct ? "Adding..." : "Add to Order"}
@@ -957,6 +986,7 @@ export default function NewOrder() {
                 setNewProductName("");
                 setNewProductPrice("");
                 setNewProductQty("1");
+                setNewProductSku("");
               }}
               style={{ flex: 1 }}
             />
@@ -967,25 +997,35 @@ export default function NewOrder() {
         </View>
       ) : (
         <>
-          <TextInput
-            style={styles.input}
-            placeholder="Search or scan products..."
-            value={search}
-            onChangeText={setSearch}
-            blurOnSubmit={false}
-            returnKeyType="done"
-            onSubmitEditing={() => {
-              // Enter (or a USB barcode scanner) adds the exact SKU match or the first result.
-              const q = search.trim().toLowerCase();
-              if (!q) return;
-              const exact = products.find((p) => (p.sku ?? "").toLowerCase() === q);
-              const pick = exact ?? filteredProducts[0];
-              if (pick) {
-                addToCart(pick);
-                setSearch("");
-              }
-            }}
-          />
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: theme.spacing.md }}>
+            <TextInput
+              style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              placeholder="Search or scan products..."
+              value={search}
+              onChangeText={setSearch}
+              blurOnSubmit={false}
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                // Enter (or a USB/Bluetooth barcode scanner) adds the barcode
+                // match, else the first name match; an unknown barcode offers
+                // to create the product.
+                const q = search.trim().toLowerCase();
+                if (!q) return;
+                const exact = products.find((p) => (p.sku ?? "").trim().toLowerCase() === q);
+                if (exact) {
+                  addToCart(exact);
+                  setSearch("");
+                } else if (filteredProducts[0]) {
+                  addToCart(filteredProducts[0]);
+                  setSearch("");
+                } else if (/^[0-9A-Za-z-]{6,}$/.test(search.trim())) {
+                  handleBarcode(search.trim());
+                }
+              }}
+            />
+            <ScanButton onPress={() => setScanning(true)} />
+          </View>
+          <BarcodeScanner visible={scanning} continuous onClose={() => setScanning(false)} onScan={handleBarcode} />
           {search.length === 0 && topIds.length > 0 && (
             <View style={styles.tiles}>
               {topIds

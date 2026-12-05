@@ -752,4 +752,16 @@ export const STRINGS: Record<string, [string, string]> = {
   "No date": ["کوئی تاریخ نہیں", "Koi tareekh nahi"],
   "Pay by {n}/{n}/{n}": ["ادائیگی کی تاریخ {n}/{n}/{n}", "Ada karni hai {n}/{n}/{n} tak"],
   "Repeat last purchase": ["پچھلی خریداری دوبارہ", "Pichli khareed dobara"],
+  // Barcode scanning
+  "Barcode (optional)": ["بارکوڈ (اختیاری)", "Barcode (zaroori nahi)"],
+  "Allow the camera to scan product barcodes.": ["پروڈکٹ کا بارکوڈ اسکین کرنے کے لیے کیمرے کی اجازت دیں۔", "Barcode scan karne ke liye camera ki ijazat dein."],
+  "Allow camera": ["کیمرے کی اجازت دیں", "Camera ki ijazat dein"],
+  "Point the camera at the barcode": ["کیمرہ بارکوڈ کی طرف کریں", "Camera barcode ki taraf karein"],
+  "New barcode": ["نیا بارکوڈ", "Naya barcode"],
+  "No product has this barcode yet. Enter its name and price to add it.": ["یہ بارکوڈ ابھی کسی پروڈکٹ سے نہیں جڑا۔ نام اور قیمت لکھ کر شامل کریں۔", "Yeh barcode abhi kisi product se nahi juda. Naam aur qeemat likh kar add karein."],
+  "Not found": ["نہیں ملا", "Nahi mila"],
+  "No product has this barcode.": ["کسی پروڈکٹ کا یہ بارکوڈ نہیں۔", "Kisi product ka yeh barcode nahi."],
+  "Barcode in use": ["بارکوڈ پہلے سے موجود", "Barcode pehle se hai"],
+  "Another product already has this barcode.": ["یہ بارکوڈ پہلے ہی کسی اور پروڈکٹ کا ہے۔", "Yeh barcode pehle hi kisi aur product ka hai."],
+  "+ More details (barcode, category, low stock alert, description)": ["+ مزید تفصیل (بارکوڈ، کیٹیگری، کم اسٹاک الرٹ، تفصیل)", "+ Mazeed tafseel (barcode, category, kam stock alert, tafseel)"],
 };

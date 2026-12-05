@@ -11,6 +11,7 @@ import { can } from "../../../src/lib/permissions";
 import { formatQuantity, UnitType } from "../../../src/lib/units";
 import { Button } from "../../../src/components/button";
 import { theme } from "../../../src/lib/theme";
+import { BarcodeField } from "../../../src/components/barcode-scanner";
 
 type Category = { id: string; name: string };
 
@@ -129,7 +130,7 @@ export default function EditProduct() {
       showAlert(
         "Error",
         error.message.includes("duplicate")
-          ? "This SKU is already in use. Please choose another."
+          ? "Another product already has this barcode."
           : error.message,
       );
       return;
@@ -186,13 +187,7 @@ export default function EditProduct() {
         onChangeText={setName}
         editable={canEdit}
       />
-      <TextInput
-        style={styles.input}
-        placeholder="SKU (optional)"
-        value={sku}
-        onChangeText={setSku}
-        editable={canEdit}
-      />
+      <BarcodeField value={sku} onChangeText={setSku} editable={canEdit} />
 
       <Text style={styles.label}>Category</Text>
       <View style={styles.pickerWrapper}>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { View, StyleSheet, ScrollView, Pressable } from "react-native";
 import { Text, TextInput } from "../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -12,6 +12,7 @@ import { SegmentedControl } from "../../../src/components/segmented-control";
 import { Button } from "../../../src/components/button";
 import { UnitType, WEIGHT_UNIT_OPTIONS } from "../../../src/lib/units";
 import { theme } from "../../../src/lib/theme";
+import { BarcodeField } from "../../../src/components/barcode-scanner";
 
 type Category = { id: string; name: string };
 
@@ -27,8 +28,10 @@ export default function NewProduct() {
   const router = useRouter();
   const [categories, setCategories] = useState<Category[]>([]);
   const [name, setName] = useState("");
-  const [sku, setSku] = useState("");
-  const [showMore, setShowMore] = useState(false);
+  // A barcode can arrive from a scan that found no product.
+  const params = useLocalSearchParams<{ sku?: string }>();
+  const [sku, setSku] = useState(params.sku ?? "");
+  const [showMore, setShowMore] = useState(!!params.sku);
   const [categoryId, setCategoryId] = useState<string>("");
   const [unitType, setUnitType] = useState<UnitType>("each");
   const [weightUnit, setWeightUnit] = useState<(typeof WEIGHT_UNIT_OPTIONS)[number]>("kg");
@@ -118,7 +121,7 @@ export default function NewProduct() {
       showAlert(
         "Error",
         error.message.includes("duplicate")
-          ? "This SKU is already in use. Please choose another."
+          ? "Another product already has this barcode."
           : error.message,
       );
       return;
@@ -146,12 +149,7 @@ export default function NewProduct() {
       />
       {showMore && (
         <>
-          <TextInput
-            style={styles.input}
-            placeholder="SKU (optional)"
-            value={sku}
-            onChangeText={setSku}
-          />
+          <BarcodeField value={sku} onChangeText={setSku} />
 
           <Text style={styles.label}>Category</Text>
           <View style={styles.pickerWrapper}>
@@ -277,7 +275,7 @@ export default function NewProduct() {
         </>
       ) : (
         <Pressable onPress={() => setShowMore(true)} style={{ marginBottom: theme.spacing.md }}>
-          <Text style={{ color: theme.colors.primary, fontWeight: "500" }}>+ More details (SKU, category, low stock alert, description)</Text>
+          <Text style={{ color: theme.colors.primary, fontWeight: "500" }}>+ More details (barcode, category, low stock alert, description)</Text>
         </Pressable>
       )}
 

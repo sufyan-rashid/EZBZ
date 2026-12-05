@@ -43,6 +43,13 @@
           "imageWidth": 120
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow EZBZ to use the camera to scan product barcodes.",
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-sharing",
       "@react-native-community/datetimepicker"
     ],
