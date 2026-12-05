@@ -20,7 +20,7 @@ import { formatCurrency, isLessThanAmount } from "../../../src/lib/currency";
 import { theme } from "../../../src/lib/theme";
 import { cachedRead, isNetworkError } from "../../../src/lib/offlineCache";
 import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
-import { BarcodeField, BarcodeScanner, ScanButton } from "../../../src/components/barcode-scanner";
+import { BarcodeField, BarcodeScanner, ScanButton, type ScanResult } from "../../../src/components/barcode-scanner";
 
 const PAYMENT_METHODS = [
   { label: "Cash", value: "cash" },
@@ -438,13 +438,16 @@ export default function NewOrder() {
 
   // A scanned barcode (camera or a USB/Bluetooth scanner): add the product
   // that has it, or offer to create one with the barcode filled in.
-  function handleBarcode(code: string): string {
+  function handleBarcode(code: string): ScanResult {
     const q = code.trim().toLowerCase();
     const match = products.find((p) => (p.sku ?? "").trim().toLowerCase() === q);
     if (match) {
+      // Same step addToCart takes, so the screen can say how many are now in the cart.
+      const step = match.unit_type === "pack" ? (match.pack_size ?? 1) : 1;
+      const inCart = (cart.find((c) => c.product_id === match.id)?.quantity ?? 0) + step;
       addToCart(match);
       setSearch("");
-      return `+ ${match.name}`;
+      return { ok: true, title: match.name, count: formatQuantity(inCart, match) };
     }
     setScanning(false);
     setSearch("");
@@ -455,7 +458,7 @@ export default function NewOrder() {
     } else {
       showAlert("Not found", "No product has this barcode.");
     }
-    return code;
+    return { ok: false, title: code };
   }
 
   const validCart = cart.filter((c) => c.quantity > 0);
@@ -1025,7 +1028,13 @@ export default function NewOrder() {
             />
             <ScanButton onPress={() => setScanning(true)} />
           </View>
-          <BarcodeScanner visible={scanning} continuous onClose={() => setScanning(false)} onScan={handleBarcode} />
+          <BarcodeScanner
+            visible={scanning}
+            continuous
+            onClose={() => setScanning(false)}
+            onScan={handleBarcode}
+            summary={{ items: validCart.length, total: formatCurrency(subtotal) }}
+          />
           {search.length === 0 && topIds.length > 0 && (
             <View style={styles.tiles}>
               {topIds
