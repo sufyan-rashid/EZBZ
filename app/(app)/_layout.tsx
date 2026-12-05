@@ -1,6 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Tabs, useRouter } from "expo-router";
+import { Tabs, useRouter, useSegments } from "expo-router";
 import { useEffect } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Text } from "../../src/components/translated";
 import { useBusiness } from "../../src/hooks/useBusiness";
 import { useSubscription } from "../../src/hooks/useSubscription";
 import { can } from "../../src/lib/permissions";
@@ -15,22 +18,32 @@ export default function AppLayout() {
   const isDesktop = useIsDesktop();
   const t = useT();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   // Subscriptions are managed from the separate admin web panel (admin-web/),
   // so the platform admin follows the same rule as everyone else here.
+  const segments = useSegments();
+  const onDataScreen = (segments as string[]).includes("data");
   useEffect(() => {
     if (loading) return;
-    if (!isActive) {
+    // The Data screen stays open so an expired shop can still take its data out.
+    if (!isActive && !onDataScreen) {
       router.replace("/subscription-expired");
     }
-  }, [isActive, loading]);
+  }, [isActive, loading, onDataScreen]);
 
   const canViewDashboard = can(permissions, "dashboard", "view");
   const canViewOrders = can(permissions, "orders", "view");
   const canViewCustomers = can(permissions, "customers", "view");
   const canViewProducts = can(permissions, "products", "view");
 
+  const segs = segments as string[];
+  // Phones get a big New sale button above the tabs, like other POS apps.
+  const showSaleButton =
+    !isDesktop && can(permissions, "orders", "add") && !(segs.includes("orders") && segs.includes("new")) && segs[1] !== "more";
+
   return (
+    <View style={{ flex: 1 }}>
     <Tabs
       tabBar={isDesktop ? (props) => <DesktopSidebar {...props} /> : undefined}
       screenOptions={{
@@ -94,5 +107,37 @@ export default function AppLayout() {
         }}
       />
     </Tabs>
+      {showSaleButton && (
+        <Pressable
+          onPress={() => router.push("/(app)/orders/new", { withAnchor: true })}
+          style={({ pressed }) => [styles.fab, { bottom: 64 + insets.bottom }, pressed && { transform: [{ scale: 0.96 }] }]}
+          accessibilityRole="button"
+          accessibilityLabel={t("New sale")}
+        >
+          <Ionicons name="add" size={22} color="#fff" />
+          <Text style={styles.fabText}>New sale</Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  fab: {
+    position: "absolute",
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 48,
+    paddingHorizontal: 18,
+    borderRadius: 24,
+    backgroundColor: theme.colors.primary,
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  fabText: { color: "#fff", fontWeight: "600", fontSize: 15 },
+});

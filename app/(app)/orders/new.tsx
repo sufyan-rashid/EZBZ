@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { View, Pressable, StyleSheet, ScrollView } from "react-native";
+import { View, Pressable, StyleSheet, ScrollView, Linking } from "react-native";
 import { Text, TextInput } from "../../../src/components/translated";
-import { Picker } from "@react-native-picker/picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
+import { normalizePakistaniPhone } from "../../../src/lib/whatsapp";
 import { supabase } from "../../../src/lib/supabase";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -36,6 +36,7 @@ const DISCOUNT_TYPES = [
 type Product = {
   id: string;
   name: string;
+  sku?: string | null;
   selling_price: number;
   stock_quantity: number;
   unit_type: UnitType;
@@ -43,7 +44,16 @@ type Product = {
   pack_size: number | null;
   pack_price: number | null;
 };
-type Customer = { id: string; name: string };
+type Customer = { id: string; name: string; phone?: string | null; credit_limit?: number | null };
+type HeldSale = { id: string; at: string; label: string; cart: CartItem[]; customerId: string; newCustomerName: string; discountType: "flat" | "percentage"; discountValue: string; notes: string };
+type LastSale = { orderId: string; number: string; total: number; phone: string | null };
+type PrintChoice = "none" | "thermal" | "a4";
+const PRINT_KEY = "ezbz_print_after_sale";
+const PRINT_OPTIONS = [
+  { label: "No print", value: "none" },
+  { label: "Thermal", value: "thermal" },
+  { label: "A4", value: "a4" },
+] as const;
 type CartItem = {
   product_id: string;
   name: string;
@@ -106,10 +116,88 @@ export default function NewOrder() {
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [amountPaid, setAmountPaid] = useState("0");
   const [amountPaidTouched, setAmountPaidTouched] = useState(false);
-  const [cashReceived, setCashReceived] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  // Customer search instead of a long dropdown.
+  const [customerQuery, setCustomerQuery] = useState("");
+  // Money handed over above the bill: give change back, or clear old udhaar.
+  const [extraToUdhaar, setExtraToUdhaar] = useState(false);
+  const [printChoice, setPrintChoice] = useState<PrintChoice>("none");
+  const [lastSale, setLastSale] = useState<LastSale | null>(null);
+  const [held, setHeld] = useState<HeldSale[]>([]);
+  const [showHeld, setShowHeld] = useState(false);
+  const [topIds, setTopIds] = useState<string[]>([]);
   const draftRestored = useRef(false);
+
+  const heldKey = business && session ? `held_sales_${business.id}_${session.user.id}` : null;
+  useEffect(() => {
+    AsyncStorage.getItem(PRINT_KEY)
+      .then((v) => {
+        if (v === "thermal" || v === "a4" || v === "none") setPrintChoice(v);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!heldKey) return;
+    AsyncStorage.getItem(heldKey)
+      .then((raw) => setHeld(raw ? JSON.parse(raw) : []))
+      .catch(() => setHeld([]));
+  }, [heldKey]);
+  useEffect(() => {
+    if (!business) return;
+    // The products sold most in recent sales, for one-tap tiles.
+    supabase
+      .from("order_items")
+      .select("product_id, orders!inner(business_id)")
+      .eq("orders.business_id", business.id)
+      .order("id", { ascending: false })
+      .limit(400)
+      .then(({ data }) => {
+        const counts: Record<string, number> = {};
+        for (const row of (data as { product_id: string }[] | null) ?? []) counts[row.product_id] = (counts[row.product_id] ?? 0) + 1;
+        setTopIds(Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([id]) => id).slice(0, 12));
+      });
+  }, [business?.id]);
+
+  function saveHeld(list: HeldSale[]) {
+    setHeld(list);
+    if (heldKey) AsyncStorage.setItem(heldKey, JSON.stringify(list)).catch(() => {});
+  }
+
+  function holdSale() {
+    if (cart.length === 0) return;
+    const who =
+      customerId === "__new__" ? newCustomerName.trim() : customers.find((c) => c.id === customerId)?.name ?? "Walk-in";
+    saveHeld([
+      ...held,
+      {
+        id: newLocalId(),
+        at: new Date().toISOString(),
+        label: `${who || "Walk-in"} · ${formatCurrency(total)}`,
+        cart,
+        customerId,
+        newCustomerName,
+        discountType,
+        discountValue,
+        notes,
+      },
+    ]);
+    resetFormForNextSale();
+  }
+
+  function resumeHeld(h: HeldSale) {
+    if (cart.length > 0) {
+      return showAlert("Finish this sale first", "Save or hold the sale on screen before opening a held one.");
+    }
+    setCart(h.cart);
+    setCustomerId(h.customerId);
+    setNewCustomerName(h.newCustomerName);
+    setDiscountType(h.discountType);
+    setDiscountValue(h.discountValue);
+    setNotes(h.notes);
+    saveHeld(held.filter((x) => x.id !== h.id));
+    setShowHeld(false);
+  }
 
   useEffect(() => {
     if (!business || !session) return;
@@ -174,7 +262,7 @@ export default function NewOrder() {
     if (!business) return;
     // Saved copies keep the sale screen usable when the app is opened offline.
     cachedRead(`customer_names_${business.id}`, () =>
-      supabase.from("customers").select("id, name").eq("business_id", business.id).order("name"),
+      supabase.from("customers").select("id, name, phone, credit_limit").eq("business_id", business.id).order("name"),
     ).then(({ data }) => setCustomers((data as Customer[] | null) ?? []));
     cachedRead(`customer_dues_${business.id}`, () =>
       supabase.rpc("get_customers_with_balance", { p_business_id: business.id }),
@@ -191,7 +279,7 @@ export default function NewOrder() {
     cachedRead(`sale_products_${business.id}`, () =>
       supabase
         .from("products")
-        .select("id, name, selling_price, stock_quantity, unit_type, unit, pack_size, pack_price")
+        .select("id, name, sku, selling_price, stock_quantity, unit_type, unit, pack_size, pack_price")
         .eq("business_id", business.id)
         .eq("is_active", true)
         .order("name"),
@@ -352,13 +440,18 @@ export default function NewOrder() {
     if (!amountPaidTouched) setAmountPaid(total.toFixed(2));
   }, [total, amountPaidTouched]);
 
-  const amountPaidNum = Math.max(0, parseFloat(amountPaid) || 0);
-  const due = Math.max(0, total - amountPaidNum);
+  // amountPaid holds what the customer handed over. Above the bill it is change
+  // to give back, or (for a customer with old udhaar, if chosen) a payment
+  // towards that udhaar.
+  const receivedNum = Math.max(0, parseFloat(amountPaid) || 0);
   const selectedCustomerDue = customerId && customerId !== "__new__" ? (customerDues[customerId] ?? 0) : 0;
+  const canPayOldUdhaar = selectedCustomerDue > 0 && receivedNum > total + 0.005;
+  const amountPaidNum =
+    canPayOldUdhaar && extraToUdhaar ? Math.min(receivedNum, total + selectedCustomerDue) : Math.min(receivedNum, total);
+  const due = Math.max(0, total - amountPaidNum);
   // Paid above this order's total goes to the customer's earlier udhaar.
   const towardOldBalance = customerId ? Math.max(0, amountPaidNum - total) : 0;
-  const cashReceivedNum = parseFloat(cashReceived) || 0;
-  const changeDue = cashReceivedNum - amountPaidNum;
+  const changeDue = Math.max(0, receivedNum - amountPaidNum);
 
   function resetFormForNextSale() {
     setCart([]);
@@ -371,7 +464,8 @@ export default function NewOrder() {
     setPaymentMethod("cash");
     setAmountPaid("0");
     setAmountPaidTouched(false);
-    setCashReceived("");
+    setExtraToUdhaar(false);
+    setCustomerQuery("");
     setNotes("");
   }
 
@@ -411,7 +505,7 @@ export default function NewOrder() {
     }
   }
 
-  async function handleSave(printFormat?: "a4" | "thermal") {
+  async function handleSave(printFormat?: "a4" | "thermal", overLimitOk = false) {
     if (!business || !session) return;
     if (validCart.length === 0)
       return showAlert("No products", "Add at least one product to the order.");
@@ -453,6 +547,18 @@ export default function NewOrder() {
     }
     if (customerId === "__new__" && amountPaidNum > total + 0.005) {
       return showAlert("Amount paid", "A new customer has no earlier udhaar, so they can pay at most the order total.");
+    }
+    // Udhaar limit: staff are stopped, the owner is warned.
+    const picked = customers.find((c) => c.id === customerId);
+    const limit = picked?.credit_limit != null ? Number(picked.credit_limit) : null;
+    const dueAfter = selectedCustomerDue + total - amountPaidNum;
+    if (limit != null && dueAfter > limit + 0.005 && !overLimitOk) {
+      const msg = `This sale takes ${picked?.name}'s udhaar to ${formatCurrency(dueAfter)}, above their limit of ${formatCurrency(limit)}.`;
+      if (role !== "Owner") return showAlert("Udhaar limit", msg + " Take more payment, or ask the owner.");
+      return showAlert("Udhaar limit", msg, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Save anyway", onPress: () => handleSave(printFormat, true) },
+      ]);
     }
 
     for (const item of validCart) {
@@ -585,11 +691,39 @@ export default function NewOrder() {
 
     if (business && session) AsyncStorage.removeItem(draftKeyFor(business.id, session.user.id));
 
-    if (printFormat) {
-      await printReceipt(orderId, printFormat);
-    } else {
-      router.back();
-    }
+    const buyer = customerId === "__new__" ? newCustomerPhone.trim() || null : customers.find((c) => c.id === customerId)?.phone ?? null;
+    const { data: saved } = await supabase.from("orders").select("order_number, total").eq("id", orderId).maybeSingle();
+    setLastSale({ orderId, number: saved?.order_number ?? "", total: Number(saved?.total ?? total), phone: buyer });
+    resetFormForNextSale();
+    loadCustomers();
+    const format = printFormat ?? (printChoice === "none" ? undefined : printChoice);
+    if (format) await printReceipt(orderId, format);
+  }
+
+  // The bill as a WhatsApp message to the customer (or any chat).
+  async function shareBill(sale: LastSale) {
+    const [{ data: order }, { data: items }] = await Promise.all([
+      supabase.from("orders").select("order_number, created_at, subtotal, discount, total, amount_paid").eq("id", sale.orderId).maybeSingle(),
+      supabase.from("order_items").select("quantity, unit_price, subtotal, products(name, unit_type, unit, pack_size)").eq("order_id", sale.orderId),
+    ]);
+    if (!order) return;
+    const lines = [
+      `*${business?.name ?? ""}*`,
+      `Bill ${order.order_number} · ${new Date(order.created_at).toLocaleDateString()}`,
+      "",
+      ...((items as any[]) ?? []).map(
+        (i) => `${i.products?.name ?? ""} × ${formatQuantity(Number(i.quantity), i.products ?? { unit_type: "each", unit: null, pack_size: null, pack_price: null })} = ${formatCurrency(i.subtotal)}`,
+      ),
+      "",
+      Number(order.discount) > 0 ? `Discount: -${formatCurrency(order.discount)}` : null,
+      `Total: ${formatCurrency(order.total)}`,
+      `Paid: ${formatCurrency(order.amount_paid)}`,
+      Number(order.total) - Number(order.amount_paid) > 0.005 ? `Baqi: ${formatCurrency(Number(order.total) - Number(order.amount_paid))}` : null,
+      "Shukriya!",
+    ].filter((l) => l !== null);
+    const text = encodeURIComponent(lines.join("\n"));
+    const phone = sale.phone ? normalizePakistaniPhone(sale.phone) : null;
+    Linking.openURL(phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`);
   }
 
   async function printReceipt(orderId: string, format: "a4" | "thermal") {
@@ -641,26 +775,116 @@ export default function NewOrder() {
     } else {
       showAlert("Order saved", "The order was saved, but the invoice couldn't be generated. You can print it from the order's details screen.");
     }
-    router.back();
   }
 
   return (
     <ScrollView contentContainerStyle={[styles.container, isDesktop && styles.desktopContainer]}>
       <View style={isDesktop ? styles.columnLeft : undefined}>
-      <Text style={styles.label}>Customer</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker selectedValue={customerId} onValueChange={setCustomerId}>
-          <Picker.Item label="Walk-in (no customer)" value="" />
-          {can(permissions, "customers", "add") && (
-            <Picker.Item label="+ Add New Customer" value="__new__" />
-          )}
-          {customers.map((c) => (
-            <Picker.Item key={c.id} label={c.name} value={c.id} />
+      {lastSale && (
+        <View style={styles.savedCard}>
+          <Text style={styles.savedTitle}>{`Sale saved · ${lastSale.number}`}</Text>
+          <Text style={styles.savedSub}>{formatCurrency(lastSale.total)}</Text>
+          <View style={styles.savedActions}>
+            <Button title="Thermal" size="sm" variant="outline" onPress={() => printReceipt(lastSale.orderId, "thermal")} />
+            <Button title="A4" size="sm" variant="outline" onPress={() => printReceipt(lastSale.orderId, "a4")} />
+            <Button title="WhatsApp bill" size="sm" variant="outline" onPress={() => shareBill(lastSale)} />
+            <Button title="Done" size="sm" variant="ghost" onPress={() => setLastSale(null)} />
+          </View>
+        </View>
+      )}
+
+      {held.length > 0 && (
+        <Pressable style={styles.heldChip} onPress={() => setShowHeld((v) => !v)}>
+          <Text style={styles.heldChipText}>{`Held sales (${held.length})`}</Text>
+        </Pressable>
+      )}
+      {showHeld && (
+        <View style={styles.searchResults}>
+          {held.map((h) => (
+            <View key={h.id} style={[styles.searchRow, { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }]}>
+              <Pressable style={{ flex: 1 }} onPress={() => resumeHeld(h)}>
+                <Text style={styles.searchRowText}>{h.label}</Text>
+                <Text style={{ color: theme.colors.muted, fontSize: 12 }}>{new Date(h.at).toLocaleTimeString()}</Text>
+              </Pressable>
+              <Pressable onPress={() => saveHeld(held.filter((x) => x.id !== h.id))} hitSlop={8}>
+                <Text style={{ color: theme.colors.error }}>Remove</Text>
+              </Pressable>
+            </View>
           ))}
-        </Picker>
-      </View>
+        </View>
+      )}
+
+      <Text style={styles.label}>Customer</Text>
+      {customerId && customerId !== "__new__" ? (
+        <View style={[styles.customerChip]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.customerChipName}>{customers.find((c) => c.id === customerId)?.name ?? ""}</Text>
+            {selectedCustomerDue > 0 && (
+              <Text style={{ color: theme.colors.warning, fontSize: 13 }}>{`Udhaar ${formatCurrency(selectedCustomerDue)}`}</Text>
+            )}
+          </View>
+          <Pressable onPress={() => { setCustomerId(""); setExtraToUdhaar(false); }} hitSlop={8}>
+            <Text style={styles.addProductLink}>Change</Text>
+          </Pressable>
+        </View>
+      ) : customerId === "__new__" ? null : (
+        <>
+          <TextInput
+            style={styles.input}
+            placeholder="Walk-in · search customer name or phone"
+            value={customerQuery}
+            onChangeText={setCustomerQuery}
+          />
+          {customerQuery.trim() !== "" && (
+            <View style={[styles.searchResults, { marginTop: -8, marginBottom: theme.spacing.md }]}>
+              {customers
+                .filter(
+                  (c) =>
+                    c.name.toLowerCase().includes(customerQuery.toLowerCase()) ||
+                    (c.phone ?? "").replace(/\D/g, "").includes(customerQuery.replace(/\D/g, "") || "~"),
+                )
+                .slice(0, 6)
+                .map((c) => (
+                  <Pressable
+                    key={c.id}
+                    style={styles.searchRow}
+                    onPress={() => {
+                      setCustomerId(c.id);
+                      setCustomerQuery("");
+                    }}
+                  >
+                    <Text style={styles.searchRowText}>
+                      {c.name}
+                      {c.phone ? ` · ${c.phone}` : ""}
+                      {(customerDues[c.id] ?? 0) > 0 ? ` · udhaar ${formatCurrency(customerDues[c.id])}` : ""}
+                    </Text>
+                  </Pressable>
+                ))}
+              {can(permissions, "customers", "add") && (
+                <Pressable
+                  style={styles.searchRow}
+                  onPress={() => {
+                    setCustomerId("__new__");
+                    setNewCustomerName(/^[\d\s+-]+$/.test(customerQuery) ? "" : customerQuery.trim());
+                    setNewCustomerPhone(/^[\d\s+-]+$/.test(customerQuery) ? customerQuery.trim() : "");
+                    setCustomerQuery("");
+                  }}
+                >
+                  <Text style={styles.addProductLink}>{`+ New customer: ${customerQuery.trim()}`}</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+        </>
+      )}
       {customerId === "__new__" && (
         <View style={styles.newCustomerBox}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
+            <Text style={{ color: theme.colors.primary, fontWeight: "500" }}>New customer</Text>
+            <Pressable onPress={() => setCustomerId("")} hitSlop={8}>
+              <Text style={styles.addProductLink}>Cancel</Text>
+            </Pressable>
+          </View>
           <TextInput
             style={styles.input}
             placeholder="New customer name *"
@@ -745,10 +969,37 @@ export default function NewOrder() {
         <>
           <TextInput
             style={styles.input}
-            placeholder="Search products..."
+            placeholder="Search or scan products..."
             value={search}
             onChangeText={setSearch}
+            blurOnSubmit={false}
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              // Enter (or a USB barcode scanner) adds the exact SKU match or the first result.
+              const q = search.trim().toLowerCase();
+              if (!q) return;
+              const exact = products.find((p) => (p.sku ?? "").toLowerCase() === q);
+              const pick = exact ?? filteredProducts[0];
+              if (pick) {
+                addToCart(pick);
+                setSearch("");
+              }
+            }}
           />
+          {search.length === 0 && topIds.length > 0 && (
+            <View style={styles.tiles}>
+              {topIds
+                .map((id) => products.find((p) => p.id === id))
+                .filter((p): p is Product => !!p)
+                .slice(0, isDesktop ? 12 : 8)
+                .map((p) => (
+                  <Pressable key={p.id} style={styles.tile} onPress={() => addToCart(p)}>
+                    <Text style={styles.tileName} numberOfLines={2}>{p.name}</Text>
+                    <Text style={styles.tilePrice}>{formatCurrency(p.selling_price)}</Text>
+                  </Pressable>
+                ))}
+            </View>
+          )}
           {(search.length > 0 || isDesktop) && (
             <View style={styles.searchResults}>
               {filteredProducts.slice(0, isDesktop ? 40 : 5).map((p) => (
@@ -912,10 +1163,10 @@ export default function NewOrder() {
       <Text style={styles.label}>Payment Method</Text>
       <SegmentedControl options={PAYMENT_METHODS} value={paymentMethod} onChange={setPaymentMethod} />
 
-      <Text style={styles.label}>Amount Paid</Text>
+      <Text style={styles.label}>Customer gave (Rs.)</Text>
       <TextInput
         style={styles.input}
-        placeholder="Amount Paid"
+        placeholder="Customer gave (Rs.)"
         keyboardType="decimal-pad"
         value={amountPaid}
         onChangeText={(v) => {
@@ -930,31 +1181,25 @@ export default function NewOrder() {
           {formatCurrency(total + selectedCustomerDue)} now.
         </Text>
       )}
+      {canPayOldUdhaar && (
+        <View style={{ marginBottom: theme.spacing.md }}>
+          <Text style={styles.fieldHint}>{`${formatCurrency(receivedNum - total)} more than the bill. What should happen to it?`}</Text>
+          <SegmentedControl
+            options={[
+              { label: "Give change", value: "change" },
+              { label: "Pay old udhaar", value: "udhaar" },
+            ]}
+            value={extraToUdhaar ? "udhaar" : "change"}
+            onChange={(v) => setExtraToUdhaar(v === "udhaar")}
+          />
+        </View>
+      )}
       {towardOldBalance > 0 && (
         <Text style={[styles.fieldHint, { color: theme.colors.success }]}>
           {formatCurrency(towardOldBalance)} will go to their earlier udhaar.
         </Text>
       )}
-
-      {paymentMethod === "cash" && amountPaidNum > 0 && (
-        <View style={styles.changeBox}>
-          <TextInput
-            style={[styles.input, { marginBottom: 0 }]}
-            placeholder="Cash received from customer (optional)"
-            keyboardType="decimal-pad"
-            value={cashReceived}
-            onChangeText={setCashReceived}
-          />
-          {cashReceivedNum > 0 &&
-            (changeDue >= 0 ? (
-              <Text style={styles.changeText}>Give back: {formatCurrency(changeDue)}</Text>
-            ) : (
-              <Text style={[styles.changeText, { color: theme.colors.error }]}>
-                {formatCurrency(-changeDue)} short of the amount being paid
-              </Text>
-            ))}
-        </View>
-      )}
+      {changeDue > 0.005 && <Text style={styles.changeText}>{`Give back: ${formatCurrency(changeDue)}`}</Text>}
 
       <View style={styles.summary}>
         <View style={styles.summaryRow}>
@@ -983,28 +1228,24 @@ export default function NewOrder() {
         )}
       </View>
 
-      <Button
-        title={saving ? "Saving..." : isConnected ? "Save Order" : "Save Order (Offline)"}
-        onPress={() => handleSave()}
-        loading={saving}
-        style={{ marginTop: theme.spacing.lg }}
+      <Text style={[styles.label, { marginTop: theme.spacing.md }]}>Bill after saving</Text>
+      <SegmentedControl
+        options={PRINT_OPTIONS}
+        value={printChoice}
+        onChange={(v) => {
+          setPrintChoice(v);
+          AsyncStorage.setItem(PRINT_KEY, v).catch(() => {});
+        }}
       />
-
-      <Button
-        title={isConnected ? "Save & Generate A4 Invoice" : "Save Offline & Print A4 Receipt"}
-        variant="outline"
-        onPress={() => handleSave("a4")}
-        loading={saving}
-        style={{ marginTop: theme.spacing.sm }}
-      />
-
-      <Button
-        title={isConnected ? "Save & Generate Thermal Invoice" : "Save Offline & Print Thermal Receipt"}
-        variant="outline"
-        onPress={() => handleSave("thermal")}
-        loading={saving}
-        style={{ marginTop: theme.spacing.sm }}
-      />
+      <View style={{ flexDirection: "row", gap: 8, marginTop: theme.spacing.sm }}>
+        <Button
+          title={saving ? "Saving..." : isConnected ? "Save sale" : "Save sale (offline)"}
+          onPress={() => handleSave()}
+          loading={saving}
+          style={{ flex: 1 }}
+        />
+        {cart.length > 0 && <Button title="Hold" variant="outline" onPress={holdSale} />}
+      </View>
 
       <Text style={styles.hint}>
         {isConnected
@@ -1017,6 +1258,36 @@ export default function NewOrder() {
 }
 
 const styles = StyleSheet.create({
+  savedCard: { backgroundColor: "#DCFCE7", borderRadius: 12, padding: 14, marginBottom: theme.spacing.md },
+  savedTitle: { color: "#15803D", fontWeight: "600", fontSize: 15 },
+  savedSub: { color: "#15803D", marginTop: 2 },
+  savedActions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  heldChip: { alignSelf: "flex-start", backgroundColor: theme.colors.raised, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, marginBottom: theme.spacing.sm },
+  heldChipText: { color: theme.colors.text, fontWeight: "500" },
+  customerChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+  },
+  customerChipName: { fontWeight: "600", color: theme.colors.text },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: theme.spacing.md },
+  tile: {
+    width: "31%",
+    minHeight: 64,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 10,
+    padding: 8,
+    backgroundColor: theme.colors.surface,
+    justifyContent: "space-between",
+  },
+  tileName: { color: theme.colors.text, fontSize: 13, fontWeight: "500" },
+  tilePrice: { color: theme.colors.muted, fontSize: 12, marginTop: 4 },
   fieldHint: { color: theme.colors.muted, fontSize: 13, marginTop: -8, marginBottom: theme.spacing.md },
   priceRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
   priceLabel: { color: theme.colors.muted, fontSize: 12 },

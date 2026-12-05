@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Tabs, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { BrandLogo } from "./brand-logo";
 import { Text } from "./translated";
 import { useBusiness } from "../hooks/useBusiness";
 import { useNetwork } from "../hooks/useNetwork";
@@ -38,7 +39,7 @@ export function DesktopSidebar({ state, descriptors, navigation }: TabBarProps) 
   return (
     <View style={styles.sidebar}>
       <View style={styles.brand}>
-        <Text style={styles.wordmark}>EZBZ</Text>
+        <BrandLogo size={30} withName />
         <Text style={styles.businessName} numberOfLines={1}>
           {business?.name ?? ""}
         </Text>
@@ -116,7 +117,6 @@ const styles = StyleSheet.create({
     borderRightColor: theme.colors.border,
   },
   brand: { paddingHorizontal: 12, marginBottom: 20 },
-  wordmark: { fontSize: 18, fontWeight: "600", color: theme.colors.text, letterSpacing: 0.5 },
   businessName: { fontSize: 13, color: theme.colors.muted, marginTop: 4 },
   newSale: {
     flexDirection: "row",

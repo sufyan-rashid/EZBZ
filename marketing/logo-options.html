@@ -1,0 +1,160 @@
+<title>EZBZ Logo Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@700;800&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: two-column grid of flat mark cards; each card = icon, plain mark, one-colour mark, then real-size uses */
+:root {
+  --bg: #F3F4F7;
+  --paper: #FFFFFF;
+  --ink: #11162A;
+  --soft: #5B6378;
+  --line: #E2E5EC;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --f-mark: "Sora", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0A0C13; --paper: #12151F; --ink: #EDEFF5; --soft: #9AA2B5; --line: #212635; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #0A0C13; --paper: #12151F; --ink: #EDEFF5; --soft: #9AA2B5; --line: #212635; color-scheme: dark; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 24px; }
+header h1 { font-family: var(--f-display); font-weight: 600; font-size: clamp(26px, 4vw, 36px); letter-spacing: -0.02em; margin: 0 0 6px; text-wrap: balance; }
+header p { margin: 0; color: var(--soft); max-width: 64ch; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; gap: 16px; min-width: 0; }
+.top { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.icon { width: 120px; height: 120px; flex: none; }
+.variants { display: flex; gap: 10px; }
+.v { width: 72px; height: 72px; border-radius: 14px; border: 1px solid var(--line); display: grid; place-items: center; background: #FFFFFF; }
+.v.ink { background: #11162A; border-color: #11162A; }
+.v svg { width: 56px; height: 56px; }
+.num { font-family: var(--f-display); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 21px; margin: 2px 0 6px; letter-spacing: -0.01em; }
+.rec { font-family: var(--f-body); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; background: #FFF1D6; color: #8A5300; margin-left: 6px; vertical-align: 3px; }
+.meaning { margin: 0; font-size: 14px; max-width: 58ch; }
+.meaning b { font-weight: 600; }
+.uses { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 10px; }
+.home { background: #1A2236; border-radius: 12px; padding: 12px 10px 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.app { display: grid; justify-items: center; gap: 3px; }
+.app svg, .app i { width: 34px; height: 34px; display: block; }
+.app i { border-radius: 8px; background: rgba(255, 255, 255, .14); }
+.app span { font-size: 9.5px; color: #DDE3EE; }
+.bar { border: 1px solid var(--line); border-radius: 12px; background: #FFFFFF; display: flex; align-items: center; gap: 10px; padding: 0 14px; min-height: 62px; }
+.bar svg { width: 32px; height: 32px; flex: none; }
+.word { font-family: var(--f-mark); font-weight: 800; font-size: 20px; letter-spacing: -0.03em; color: #11162A; line-height: 1; }
+.tag { font-size: 10.5px; color: #687087; margin-top: 3px; }
+footer { color: var(--soft); font-size: 13px; }
+@media (max-width: 480px) {
+  .icon { width: 96px; height: 96px; }
+  .v { width: 60px; height: 60px; } .v svg { width: 46px; height: 46px; }
+  .uses { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <!-- Every mark uses only flat fills: --a, --b, --c set by the element that shows it -->
+  <symbol id="m1" viewBox="0 0 100 100">
+    <path d="M49 49H21A28 28 0 0 1 49 21Z" fill="var(--a)"/>
+    <circle cx="65" cy="35" r="14" fill="var(--b)"/>
+    <path d="M21 79V51L49 79Z" fill="var(--c)"/>
+    <path d="M51 79V51A28 28 0 0 1 79 79Z" fill="var(--a)"/>
+  </symbol>
+  <symbol id="m2" viewBox="0 0 100 100">
+    <path d="M20 47A20 20 0 0 1 60 47Z" fill="var(--a)"/>
+    <path d="M40 53A20 20 0 0 0 80 53Z" fill="var(--b)"/>
+  </symbol>
+  <symbol id="m3" viewBox="0 0 100 100">
+    <circle cx="39" cy="50" r="23" fill="var(--a)"/>
+    <circle cx="61" cy="50" r="23" fill="var(--b)"/>
+    <path d="M50 29.3A23 23 0 0 1 50 70.7A23 23 0 0 1 50 29.3Z" fill="var(--c)"/>
+  </symbol>
+  <symbol id="m4" viewBox="0 0 100 100">
+    <rect x="21" y="21" width="16" height="16" rx="4" fill="var(--a)"/>
+    <rect x="42" y="21" width="16" height="16" rx="4" fill="var(--a)"/>
+    <rect x="63" y="21" width="16" height="16" rx="4" fill="var(--a)"/>
+    <rect x="21" y="42" width="16" height="16" rx="4" fill="var(--b)"/>
+    <circle cx="50" cy="50" r="8.5" fill="var(--c)"/>
+    <rect x="63" y="42" width="16" height="16" rx="4" fill="var(--b)"/>
+    <rect x="21" y="63" width="16" height="16" rx="4" fill="var(--a)"/>
+    <rect x="42" y="63" width="16" height="16" rx="4" fill="var(--a)"/>
+    <rect x="63" y="63" width="16" height="16" rx="4" fill="var(--a)"/>
+  </symbol>
+  <symbol id="m5" viewBox="0 0 100 100">
+    <path d="M67.8 28.2A28 28 0 0 0 28.2 67.8Z" fill="var(--a)"/>
+    <path d="M72.8 33.2A28 28 0 0 1 33.2 72.8Z" fill="var(--b)"/>
+  </symbol>
+  <symbol id="m6" viewBox="0 0 100 100">
+    <path d="M28 80V48A22 22 0 0 1 72 48V80Z" fill="var(--a)"/>
+    <circle cx="50" cy="57" r="9" fill="var(--b)"/>
+    <rect x="22" y="76" width="56" height="6" rx="3" fill="var(--c)"/>
+  </symbol>
+</svg>
+
+<main class="wrap">
+  <header>
+    <h1>EZBZ: flat abstract logo</h1>
+    <p>Sirf saada shakalein: chaukor, gol, aadha gol, tikon. Koi gradient ya chamak nahi. Har card mein app icon, safed pe logo, aur ek rang wala logo hai (stamp, bill aur printing ke liye), phir phone aur app header mein asal size.</p>
+  </header>
+  <div class="grid" id="grid"></div>
+  <footer>Jo pasand aaye uska number bata dein. Rang bhi badal sakte hain, aur do shakalein mila bhi sakte hain.</footer>
+</main>
+
+<script>
+const ink = "#11162A";
+const marks = [
+  { id: "m1", name: "Har dukaan", rec: true,
+    meaning: "<b>Chaar alag shakalein, ek chaukor mein.</b> Kiryana, medical, kapra, mobile: har tarah ki dukaan alag hai, lekin sab ek hi app mein fit ho jati hain.",
+    icon: { t: "#1D4ED8", a: "#FFFFFF", b: "#FFB020", c: "#0B1B4D" },
+    light: { a: "#1D4ED8", b: "#FFB020", c: "#0B1B4D" } },
+  { id: "m2", name: "Aana jaana", meaning: "<b>Do aadhe gol, ek oopar ek neeche, ulti taraf.</b> Maal jata hai, paisa aata hai. Dono ka beech wala khula raasta \"Z\" ki tarah chalta hai.",
+    icon: { t: "#0B1B4D", a: "#3B82F6", b: "#FFB020", c: "#FFB020" },
+    light: { a: "#2563EB", b: "#FFB020", c: "#FFB020" } },
+  { id: "m3", name: "Milaap", meaning: "<b>Do gol aapas mein milte hain, beech ka hissa sunehra.</b> Ek gol dukaan, doosra customer. Jahan dono milte hain wahi sale hai, aur wahi app ka kaam.",
+    icon: { t: "#2563EB", a: "#0B1B4D", b: "#7FB0FF", c: "#FFB020" },
+    light: { a: "#0B1B4D", b: "#2563EB", c: "#FFB020" } },
+  { id: "m4", name: "Khaane", meaning: "<b>Teen-teen ke khaane, jin se \"Z\" banta hai, aur beech mein sikka.</b> Khate ke khaane, register ke khaane: sab tarteeb se, aur beech mein aap ka paisa.",
+    icon: { t: "#0B1B4D", a: "#FFFFFF", b: "#24345F", c: "#FFB020" },
+    light: { a: "#0B1B4D", b: "#DCE3F0", c: "#FFB020" } },
+  { id: "m5", name: "Do hisse", meaning: "<b>Ek sikka tircha kat kar do hisson mein, thoda khiska hua.</b> Liya aur diya: hisaab ke do hisse jo mil kar poora sikka bante hain. Beech ki kat \"Z\" ki tirchi line hai.",
+    icon: { t: "#FFB020", a: "#0B1B4D", b: "#FFFFFF", c: "#FFFFFF" },
+    light: { a: "#0B1B4D", b: "#2563EB", c: "#2563EB" } },
+  { id: "m6", name: "Darwaza", meaning: "<b>Mehraab wala darwaza, andar ugta hua gol.</b> Dukaan ka darwaza subah khulta hai aur din ki kamai ka sooraj nikalta hai.",
+    icon: { t: "#2563EB", a: "#FFFFFF", b: "#FFB020", c: "#0B1B4D" },
+    light: { a: "#2563EB", b: "#FFB020", c: "#0B1B4D" } },
+];
+const vars = (p) => `--a:${p.a};--b:${p.b};--c:${p.c}`;
+const iconSvg = (m, cls = "") =>
+  `<svg class="${cls}" viewBox="0 0 100 100" style="${vars(m.icon)}" role="img" aria-label="${m.name} app icon"><rect width="100" height="100" rx="23" fill="${m.icon.t}"/><use href="#${m.id}" width="100" height="100"/></svg>`;
+const markSvg = (m, p) => `<svg viewBox="0 0 100 100" style="${vars(p)}" aria-hidden="true"><use href="#${m.id}" width="100" height="100"/></svg>`;
+const mono = (m) => {
+  // One-colour version: everything white on ink; overlaps cut out in ink so the shape still reads.
+  const p = { a: "#FFFFFF", b: "#FFFFFF", c: "#FFFFFF" };
+  if (m.id === "m3") p.c = ink;
+  if (m.id === "m4") p.b = "#3A415A";
+  if (m.id === "m6") p.b = ink;
+  if (m.id === "m1") p.b = "#FFFFFF";
+  return p;
+};
+document.getElementById("grid").innerHTML = marks.map((m, i) => `
+  <article class="card">
+    <div class="top">
+      ${iconSvg(m, "icon")}
+      <div class="variants">
+        <div class="v" title="Safed pe">${markSvg(m, m.light)}</div>
+        <div class="v ink" title="Ek rang">${markSvg(m, mono(m))}</div>
+      </div>
+    </div>
+    <div>
+      <span class="num">Option ${i + 1}</span>
+      <h2>${m.name}${m.rec ? '<span class="rec">Mashwara</span>' : ""}</h2>
+      <p class="meaning">${m.meaning}</p>
+    </div>
+    <div class="uses">
+      <div class="home"><div class="app"><i></i><span>WhatsApp</span></div><div class="app"><i></i><span>Camera</span></div><div class="app">${iconSvg(m)}<span>EZBZ</span></div><div class="app"><i></i><span>Photos</span></div></div>
+      <div class="bar">${markSvg(m, m.light)}<div><div class="word">ezbz</div><div class="tag">Dukaan ka hisaab, aasaan</div></div></div>
+    </div>
+  </article>`).join("");
+</script>

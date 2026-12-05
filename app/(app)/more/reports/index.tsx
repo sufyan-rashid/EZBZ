@@ -13,6 +13,13 @@ import { theme } from "../../../../src/lib/theme";
 
 type StaffSales = { name: string; orderCount: number; total: number };
 
+type PurchaseReport = {
+  purchases: number;
+  supplier_payments: number;
+  returned_to_suppliers: number;
+  owed_to_suppliers: number | null;
+};
+
 type ReportData = {
   total_sales: number;
   gross_sales?: number;
@@ -62,6 +69,7 @@ export default function Reports() {
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
   const [report, setReport] = useState<ReportData | null>(null);
+  const [purchases, setPurchases] = useState<PurchaseReport | null>(null);
   const [staffSales, setStaffSales] = useState<StaffSales[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -100,6 +108,12 @@ export default function Reports() {
       return;
     }
     setReport(data);
+    const { data: pr } = await supabase.rpc("get_purchase_report", {
+      p_business_id: business.id,
+      p_start_date: start,
+      p_end_date: end,
+    });
+    setPurchases((pr as PurchaseReport | null) ?? null);
 
     if (business) {
       const { data: orders, error: ordersError } = await supabase
@@ -230,6 +244,22 @@ export default function Reports() {
             <Row label="Orders" value={String(report.order_count)} />
             <Row label="Average Order Value" value={formatCurrency(report.avg_order_value)} />
           </View>
+
+          {purchases && (Number(purchases.purchases) > 0 || Number(purchases.owed_to_suppliers ?? 0) > 0) && (
+            <>
+              <Text style={styles.sectionTitle}>Purchases</Text>
+              <View style={styles.card}>
+                <Row label="Stock bought" value={formatCurrency(purchases.purchases)} />
+                <Row label="Paid to suppliers later" value={formatCurrency(purchases.supplier_payments)} />
+                {Number(purchases.returned_to_suppliers) > 0 && (
+                  <Row label="Returned to suppliers" value={formatCurrency(purchases.returned_to_suppliers)} />
+                )}
+                {purchases.owed_to_suppliers != null && (
+                  <Row label="You owe suppliers now" value={formatCurrency(purchases.owed_to_suppliers)} />
+                )}
+              </View>
+            </>
+          )}
 
           <Text style={styles.sectionTitle}>Profit</Text>
           <View style={styles.card}>

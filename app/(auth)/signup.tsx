@@ -1,6 +1,7 @@
-import { Link } from "expo-router";
+import { Link, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { BrandLogo } from "../../src/components/brand-logo";
 import { Text, TextInput } from "../../src/components/translated";
 import { showAlert } from "../../src/lib/alert";
 import { supabase } from "../../src/lib/supabase";
@@ -11,7 +12,8 @@ import { authRedirectUrl } from "../../src/lib/authRedirect";
 
 export default function Signup() {
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const params = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(typeof params.email === "string" ? params.email : "");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -93,6 +95,9 @@ export default function Signup() {
 
   return (
     <View style={styles.container}>
+      <View style={{ alignItems: "flex-start", marginBottom: 16 }}>
+        <BrandLogo size={56} />
+      </View>
       <Text style={styles.title}>Create your account</Text>
       <TextInput
         style={styles.input}

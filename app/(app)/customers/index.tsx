@@ -98,6 +98,8 @@ export default function CustomersList() {
         </Pressable>
       )}
       <FlatList
+        refreshing={false}
+        onRefresh={load}
         data={filtered}
         keyExtractor={(item) => item.id}
         style={listStyles.card}

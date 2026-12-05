@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
 import { View, StyleSheet, ScrollView } from "react-native";
 import { Text, TextInput } from "../../../src/components/translated";
-import { useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useLocalSearchParams, useFocusEffect, useRouter } from "expo-router";
+import { Linking } from "react-native";
+import { normalizePakistaniPhone } from "../../../src/lib/whatsapp";
 import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -40,6 +42,7 @@ type OrderDetailData = {
 export default function OrderDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { business, permissions } = useBusiness();
+  const router = useRouter();
   const [order, setOrder] = useState<OrderDetailData | null>(null);
   const [items, setItems] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,6 +80,29 @@ export default function OrderDetail() {
   const credited = order ? Number(order.credited_amount ?? 0) : 0;
   const due = order ? Math.max(0, order.total - order.amount_paid - credited) : 0;
   const hasReturns = credited > 0 || items.some((i) => Number(i.returned_quantity) > 0);
+  const canReturnMore = items.some((i) => Number(i.quantity) - Number(i.returned_quantity ?? 0) > 0);
+
+  function shareBill() {
+    if (!order) return;
+    const o = order as any;
+    const lines = [
+      `*${business?.name ?? ""}*`,
+      `Bill ${o.order_number} · ${new Date(o.created_at).toLocaleDateString()}`,
+      "",
+      ...items.map(
+        (i: any) =>
+          `${i.products?.name ?? ""} × ${formatQuantity(Number(i.quantity), i.products ?? { unit_type: "each", unit: null, pack_size: null, pack_price: null })} = ${formatCurrency(i.subtotal)}`,
+      ),
+      "",
+      Number(o.discount) > 0 ? `Discount: -${formatCurrency(o.discount)}` : null,
+      `Total: ${formatCurrency(o.total)}`,
+      `Paid: ${formatCurrency(o.amount_paid)}`,
+      "Shukriya!",
+    ].filter((l) => l !== null);
+    const text = encodeURIComponent(lines.join("\n"));
+    const phone = o.customers?.phone ? normalizePakistaniPhone(o.customers.phone) : null;
+    Linking.openURL(phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`);
+  }
 
   async function handleRecordPayment() {
     if (!order) return;
@@ -278,6 +304,15 @@ export default function OrderDetail() {
         onPress={() => handlePrint("thermal")}
         style={{ marginTop: theme.spacing.sm }}
       />
+      <Button title="WhatsApp bill" variant="outline" onPress={shareBill} style={{ marginTop: theme.spacing.sm }} />
+      {order.status === "completed" && canReturnMore && can(permissions, "returns", "add") && (
+        <Button
+          title="Return items"
+          variant="outline"
+          onPress={() => router.push({ pathname: "/(app)/more/returns/new", params: { order: String(id) } })}
+          style={{ marginTop: theme.spacing.sm }}
+        />
+      )}
 
       {order.status === "completed" && !hasReturns && can(permissions, "orders", "delete") && (
         <Button

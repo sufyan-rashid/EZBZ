@@ -12,6 +12,7 @@ import { formatCurrency } from "../../../../src/lib/currency";
 import { Button } from "../../../../src/components/button";
 import { PaymentInstructions } from "../../../../src/components/payment-instructions";
 import { theme } from "../../../../src/lib/theme";
+import { SegmentedControl } from "../../../../src/components/segmented-control";
 
 export default function BusinessSettings() {
   const { business, refreshBusiness, permissions } = useBusiness();
@@ -23,6 +24,10 @@ export default function BusinessSettings() {
   const [bizAddress, setBizAddress] = useState("");
   const [savingBiz, setSavingBiz] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [receiptFooter, setReceiptFooter] = useState("");
+  const [receiptShowLogo, setReceiptShowLogo] = useState(true);
+  const [receiptWidth, setReceiptWidth] = useState<58 | 80>(80);
+  const [savingReceipt, setSavingReceipt] = useState(false);
 
   useEffect(() => {
     if (business) {
@@ -30,6 +35,9 @@ export default function BusinessSettings() {
       setBizCategory(business.category ?? "");
       setBizPhone(business.phone ?? "");
       setBizAddress(business.address ?? "");
+      setReceiptFooter(business.receipt_footer ?? "");
+      setReceiptShowLogo(business.receipt_show_logo ?? true);
+      setReceiptWidth(business.receipt_width === 58 ? 58 : 80);
     }
   }, [business]);
 
@@ -55,6 +63,19 @@ export default function BusinessSettings() {
       showAlert("Saved", "Business info updated.");
       refreshBusiness();
     }
+  }
+
+  async function saveReceipt() {
+    if (!business) return;
+    setSavingReceipt(true);
+    const { error } = await supabase
+      .from("businesses")
+      .update({ receipt_footer: receiptFooter.trim() || null, receipt_show_logo: receiptShowLogo, receipt_width: receiptWidth })
+      .eq("id", business.id);
+    setSavingReceipt(false);
+    if (error) return showAlert("Error", error.message);
+    showAlert("Saved", "Bill settings updated.");
+    refreshBusiness();
   }
 
   async function handleUploadLogo() {
@@ -159,6 +180,38 @@ export default function BusinessSettings() {
         )}
       </View>
 
+      <Text style={styles.sectionTitle}>Bill / receipt</Text>
+      <View style={styles.card}>
+        <TextInput
+          style={styles.input}
+          placeholder="Message at the bottom of the bill (e.g. Shukriya! Dobara tashreef laayein)"
+          value={receiptFooter}
+          onChangeText={setReceiptFooter}
+          editable={canEditSettings}
+        />
+        <Text style={{ color: theme.colors.muted, marginBottom: 6 }}>Show logo on bills</Text>
+        <SegmentedControl
+          options={[
+            { label: "Yes", value: "yes" },
+            { label: "No", value: "no" },
+          ]}
+          value={receiptShowLogo ? "yes" : "no"}
+          onChange={(v) => canEditSettings && setReceiptShowLogo(v === "yes")}
+        />
+        <Text style={{ color: theme.colors.muted, marginBottom: 6 }}>Thermal printer paper</Text>
+        <SegmentedControl
+          options={[
+            { label: "80 mm", value: "80" },
+            { label: "58 mm", value: "58" },
+          ]}
+          value={String(receiptWidth) as "80" | "58"}
+          onChange={(v) => canEditSettings && setReceiptWidth(v === "58" ? 58 : 80)}
+        />
+        {canEditSettings && (
+          <Button title={savingReceipt ? "Saving..." : "Save bill settings"} onPress={saveReceipt} loading={savingReceipt} />
+        )}
+      </View>
+
       <Text style={styles.sectionTitle}>Subscription</Text>
       <View style={styles.card}>
         <Row label="Plan" value="Monthly" />
@@ -176,7 +229,6 @@ export default function BusinessSettings() {
 
       <Text style={styles.sectionTitle}>Preferences</Text>
       <View style={styles.card}>
-        <Row label="Currency" value="PKR" />
         <Row label="Date Format" value="Locale default" />
         <Row label="Low Stock Alerts" value="Shown on Dashboard" />
       </View>

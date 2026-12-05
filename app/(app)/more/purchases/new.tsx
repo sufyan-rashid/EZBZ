@@ -1,5 +1,5 @@
-import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
 import { supabase } from "../../../../src/lib/supabase";
@@ -16,7 +16,15 @@ import { Button } from "../../../../src/components/button";
 import { SearchInput } from "../../../../src/components/search-input";
 import { SegmentedControl } from "../../../../src/components/segmented-control";
 
-type Product = { id: string; name: string; unit_type: UnitType; unit: string | null; selling_price: number };
+type Product = {
+  id: string;
+  name: string;
+  unit_type: UnitType;
+  unit: string | null;
+  selling_price: number;
+  pack_size: number | null;
+  pack_price: number | null;
+};
 type Supplier = { id: string; name: string; phone: string | null };
 type Line = {
   key: string;
@@ -25,14 +33,25 @@ type Line = {
   name: string;
   unit_type: UnitType;
   unit: string | null;
+  // For pack items qty is whole packs and cost is per pack; loose adds single
+  // units. Everything is sent to the server in single units.
   qty: string;
   cost: string;
+  loose: string;
+  packSize: string;
+  // New pack products: what a full pack sells for.
+  packSell: string;
   // Existing products: last cost and price, and an optional new price.
   lastCost: number | null;
   sellingPrice: number | null;
   newSelling: string;
   // New products only.
   sell: string;
+  // Supplier's deal on this line: free pieces and a discount.
+  free: string;
+  discType: "flat" | "percentage";
+  discValue: string;
+  showDeal: boolean;
 };
 
 const METHODS = [
@@ -43,9 +62,33 @@ const METHODS = [
 const NEW_UNIT_TYPES = [
   { label: "Piece", value: "each" },
   { label: "Weight", value: "weight" },
+  { label: "Pack + Loose Units", value: "pack" },
 ] as const;
 const WEIGHT_UNITS = WEIGHT_UNIT_OPTIONS.map((u) => ({ label: u, value: u }));
 const DEFAULT_MARGIN = 0.2;
+const DISCOUNT_TYPES = [
+  { label: "Rs.", value: "flat" },
+  { label: "%", value: "percentage" },
+] as const;
+
+// A line in single units: pack items count packs and loose pieces.
+function base(l: { unit_type: UnitType; qty: string; cost: string; loose: string; packSize: string }) {
+  if (l.unit_type === "pack") {
+    const size = parseFloat(l.packSize) || 0;
+    const qty = (parseFloat(l.qty) || 0) * size + (parseFloat(l.loose) || 0);
+    return { qty, cost: size > 0 ? (parseFloat(l.cost) || 0) / size : 0, size };
+  }
+  return { qty: parseFloat(l.qty) || 0, cost: parseFloat(l.cost) || 0, size: 1 };
+}
+
+// What one line costs after its own discount.
+function lineNet(l: { unit_type: UnitType; qty: string; cost: string; loose: string; packSize: string; discType: "flat" | "percentage"; discValue: string }) {
+  const b = base(l);
+  const gross = b.qty * b.cost;
+  const d = parseFloat(l.discValue) || 0;
+  const discount = l.discType === "percentage" ? (gross * Math.min(d, 100)) / 100 : Math.min(d, gross);
+  return { gross, discount, net: gross - discount };
+}
 
 const num = (s: string) => parseFloat(s);
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -71,7 +114,13 @@ export default function NewPurchase() {
   const [paidTouched, setPaidTouched] = useState(false);
   const [method, setMethod] = useState<"cash" | "bank" | "other">("cash");
   const [notes, setNotes] = useState("");
+  const [billDiscType, setBillDiscType] = useState<"flat" | "percentage">("flat");
+  const [billDiscValue, setBillDiscValue] = useState("");
   const [saving, setSaving] = useState(false);
+  // When the unpaid part should be paid to the supplier.
+  const [payBy, setPayBy] = useState<"none" | "7" | "15" | "30">("none");
+  const { repeat } = useLocalSearchParams<{ repeat?: string }>();
+  const repeated = useRef(false);
   const [done, setDone] = useState<{ number: string; total: number; supplierId: string | null } | null>(null);
 
   function loadLists() {
@@ -84,7 +133,7 @@ export default function NewPurchase() {
       .then(({ data }) => setSuppliers((data as Supplier[] | null) ?? []));
     supabase
       .from("products")
-      .select("id, name, unit_type, unit, selling_price")
+      .select("id, name, unit_type, unit, selling_price, pack_size, pack_price")
       .eq("business_id", business.id)
       .eq("is_active", true)
       .order("name")
@@ -94,7 +143,65 @@ export default function NewPurchase() {
 
   useEffect(loadLists, [business?.id]);
 
-  const total = lines.reduce((sum, l) => sum + (num(l.qty) || 0) * (num(l.cost) || 0), 0);
+  // "Repeat last purchase": the same supplier and items, ready to edit.
+  useEffect(() => {
+    if (!repeat || repeated.current || products.length === 0) return;
+    repeated.current = true;
+    supabase
+      .from("purchases")
+      .select("supplier_id, suppliers(id, name, phone), purchase_items(product_id, quantity, free_quantity, list_unit_cost, unit_cost)")
+      .eq("id", repeat)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data) return;
+        const sup = (data as any).suppliers;
+        if (sup) setSupplier({ id: sup.id, name: sup.name, phone: sup.phone });
+        const next: Line[] = [];
+        for (const it of ((data as any).purchase_items ?? []) as any[]) {
+          const p = products.find((x) => x.id === it.product_id);
+          if (!p) continue;
+          const paidQty = Number(it.quantity) - Number(it.free_quantity ?? 0);
+          const unitCost = Number(it.list_unit_cost ?? it.unit_cost);
+          const size = p.unit_type === "pack" ? Number(p.pack_size ?? 1) : 1;
+          next.push({
+            key: p.id,
+            product_id: p.id,
+            name: p.name,
+            unit_type: p.unit_type,
+            unit: p.unit,
+            qty: String(p.unit_type === "pack" ? Math.floor(paidQty / size) : paidQty),
+            cost: String(round(unitCost * size)),
+            loose: p.unit_type === "pack" ? String(paidQty % size || "") : "",
+            packSize: p.unit_type === "pack" ? String(size) : "",
+            packSell: "",
+            lastCost: costs[p.id] ?? null,
+            sellingPrice: Number(p.selling_price),
+            newSelling: "",
+            sell: "",
+            free: "",
+            discType: "flat",
+            discValue: "",
+            showDeal: false,
+          });
+        }
+        setLines(next);
+      });
+  }, [repeat, products, costs]);
+
+  const itemsGross = lines.reduce((sum, l) => sum + lineNet(l).gross, 0);
+  const lineDiscounts = lines.reduce((sum, l) => sum + lineNet(l).discount, 0);
+  const subtotal = itemsGross - lineDiscounts;
+  const billDiscNum = num(billDiscValue) || 0;
+  const billDiscount =
+    billDiscType === "percentage" ? (subtotal * Math.min(billDiscNum, 100)) / 100 : Math.min(billDiscNum, subtotal);
+  const total = subtotal - billDiscount;
+  // Real cost of one received unit, after both discounts and free pieces.
+  function effectiveCost(l: Line) {
+    const { net } = lineNet(l);
+    const share = subtotal > 0 ? (billDiscount * net) / subtotal : 0;
+    const received = base(l).qty + (num(l.free) || 0);
+    return received > 0 ? (net - share) / received : 0;
+  }
   const paidNum = paidTouched ? num(paid) || 0 : total;
   const hasSupplier = !!supplier || !!newSupplier?.name.trim();
 
@@ -120,11 +227,18 @@ export default function NewPurchase() {
         unit_type: p.unit_type,
         unit: p.unit,
         qty: "1",
-        cost: last != null ? String(round(last)) : "",
+        cost: last != null ? String(round(p.unit_type === "pack" ? last * (p.pack_size ?? 1) : last)) : "",
+        loose: "",
+        packSize: p.unit_type === "pack" ? String(p.pack_size ?? 1) : "",
+        packSell: "",
         lastCost: last,
         sellingPrice: Number(p.selling_price),
         newSelling: "",
         sell: "",
+        free: "",
+        discType: "flat",
+        discValue: "",
+        showDeal: false,
       },
     ]);
     setSearch("");
@@ -141,10 +255,17 @@ export default function NewPurchase() {
         unit: null,
         qty: "1",
         cost: "",
+        loose: "",
+        packSize: "",
+        packSell: "",
         lastCost: null,
         sellingPrice: null,
         newSelling: "",
         sell: "",
+        free: "",
+        discType: "flat",
+        discValue: "",
+        showDeal: false,
       },
     ]);
     setSearch("");
@@ -162,6 +283,9 @@ export default function NewPurchase() {
     setPaid("");
     setPaidTouched(false);
     setNotes("");
+    setBillDiscValue("");
+    setBillDiscType("flat");
+    setPayBy("none");
     setDone(null);
     loadLists();
   }
@@ -170,14 +294,33 @@ export default function NewPurchase() {
     if (!business) return;
     if (lines.length === 0) return showAlert("No products", "Add at least one product to the purchase.");
     for (const l of lines) {
-      const q = num(l.qty);
+      if (l.unit_type === "pack") {
+        const size = num(l.packSize);
+        if (!(size > 0) || size !== Math.floor(size)) return showAlert("Pack size", `Enter how many units are in one pack of ${l.name}.`);
+        const packs = num(l.qty) || 0;
+        const loose = num(l.loose) || 0;
+        if (packs < 0 || loose < 0 || packs !== Math.floor(packs) || loose !== Math.floor(loose))
+          return showAlert("Quantity", `${l.name} is counted in whole packs and pieces.`);
+        if (!l.product_id && (l.packSell.trim() === "" || !(num(l.packSell) >= 0)))
+          return showAlert("Selling price", `Enter the price of a full pack of ${l.name}.`);
+        if (!l.product_id && !(l.unit ?? "").trim()) return showAlert("Unit", `Enter the unit name of ${l.name}, e.g. tablet.`);
+      }
+      const q = base(l).qty;
       if (!(q > 0)) return showAlert("Quantity", `Enter the quantity of ${l.name}.`);
-      if (l.unit_type !== "weight" && q !== Math.floor(q)) return showAlert("Quantity", `${l.name} is counted in whole pieces.`);
+      if (l.unit_type === "each" && q !== Math.floor(q)) return showAlert("Quantity", `${l.name} is counted in whole pieces.`);
       if (l.cost.trim() === "" || !(num(l.cost) >= 0)) return showAlert("Cost", `Enter the cost of ${l.name}.`);
       if (!l.product_id && (l.sell.trim() === "" || !(num(l.sell) >= 0)))
         return showAlert("Selling price", `Enter the selling price of ${l.name}.`);
       if (!l.product_id && !l.name) return showAlert("Product", "Enter a name for the new product.");
+      const free = num(l.free) || 0;
+      if (free < 0 || (l.unit_type !== "weight" && free !== Math.floor(free)))
+        return showAlert("Free quantity", `Check the free quantity of ${l.name}.`);
+      const d = num(l.discValue) || 0;
+      if (d < 0 || (l.discType === "percentage" ? d > 100 : d > lineNet({ ...l, discValue: "0" }).gross))
+        return showAlert("Discount", `Check the discount on ${l.name}.`);
     }
+    if (billDiscNum < 0 || (billDiscType === "percentage" ? billDiscNum > 100 : billDiscNum > subtotal + 0.005))
+      return showAlert("Discount", "Check the discount on the bill.");
     if (newSupplier && !newSupplier.name.trim()) return showAlert("Supplier", "Enter the supplier's name.");
     if (paidNum < 0 || paidNum > total + 0.005) return showAlert("Amount paid", "The amount paid must be between 0 and the purchase total.");
     if (!hasSupplier && paidNum < total - 0.005) return showAlert("Supplier", "Choose a supplier to buy on credit.");
@@ -191,23 +334,43 @@ export default function NewPurchase() {
         l.product_id
           ? {
               product_id: l.product_id,
-              quantity: num(l.qty),
-              unit_cost: num(l.cost),
+              quantity: base(l).qty,
+              unit_cost: base(l).cost,
+              free_quantity: num(l.free) || 0,
+              discount_type: l.discType,
+              discount_value: num(l.discValue) || 0,
               ...(l.newSelling.trim() !== "" && num(l.newSelling) >= 0 ? { new_selling_price: num(l.newSelling) } : {}),
             }
           : {
-              new_product: { name: l.name, unit_type: l.unit_type, unit: l.unit, selling_price: num(l.sell) },
-              quantity: num(l.qty),
-              unit_cost: num(l.cost),
+              new_product: {
+                name: l.name,
+                unit_type: l.unit_type,
+                unit: l.unit,
+                selling_price: num(l.sell),
+                ...(l.unit_type === "pack" ? { pack_size: num(l.packSize), pack_price: num(l.packSell) } : {}),
+              },
+              quantity: base(l).qty,
+              unit_cost: base(l).cost,
+              free_quantity: num(l.free) || 0,
+              discount_type: l.discType,
+              discount_value: num(l.discValue) || 0,
             },
       ),
       p_amount_paid: round(paidNum),
       p_payment_method: method,
       p_notes: notes.trim() || null,
+      p_discount_type: billDiscType,
+      p_discount_value: billDiscNum,
     });
     setSaving(false);
     if (error) return showAlert("Error", error.message);
-    const result = data as { purchase_number: string; total: number; supplier_id: string | null };
+    const result = data as { purchase_id: string; purchase_number: string; total: number; supplier_id: string | null };
+    if (payBy !== "none" && total - paidNum > 0.005) {
+      const d = new Date();
+      d.setDate(d.getDate() + parseInt(payBy, 10));
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      await supabase.rpc("set_purchase_due_date", { p_purchase_id: result.purchase_id, p_due_date: iso });
+    }
     setDone({ number: result.purchase_number, total: Number(result.total), supplierId: result.supplier_id });
   }
 
@@ -336,9 +499,17 @@ export default function NewPurchase() {
       )}
 
       {lines.map((l) => {
-        const cost = num(l.cost);
-        const lineTotal = (num(l.qty) || 0) * (cost || 0);
-        const costRose = l.product_id && l.lastCost != null && cost > l.lastCost + 0.005;
+        const isPack = l.unit_type === "pack";
+        const b = base(l);
+        const listCost = b.cost;
+        const { net: lineTotal } = lineNet(l);
+        const real = effectiveCost(l);
+        const hasDeal = (num(l.free) || 0) > 0 || (num(l.discValue) || 0) > 0 || billDiscount > 0;
+        const cost = hasDeal ? real : listCost;
+        // Pack items keep a separate pack price, so they skip the "raise the price" note.
+        const costRose = !isPack && l.product_id && l.lastCost != null && cost > l.lastCost + 0.005;
+        const packSuggest = isPack && num(l.cost) > 0 ? Math.round(num(l.cost) * (1 + DEFAULT_MARGIN)) : null;
+        const singleSuggest = isPack && packSuggest != null && b.size > 0 ? Math.round(packSuggest / b.size) : null;
         const suggestedSell =
           l.product_id && costRose && l.sellingPrice != null && l.lastCost
             ? Math.round((l.sellingPrice * cost) / l.lastCost)
@@ -368,9 +539,21 @@ export default function NewPurchase() {
               <View style={{ marginTop: 8 }}>
                 <SegmentedControl
                   options={NEW_UNIT_TYPES}
-                  value={l.unit_type === "weight" ? "weight" : "each"}
-                  onChange={(v) => update(l.key, { unit_type: v, unit: v === "weight" ? (l.unit ?? "kg") : null })}
+                  value={l.unit_type}
+                  onChange={(v) => update(l.key, { unit_type: v, unit: v === "weight" ? "kg" : v === "pack" ? "" : null })}
                 />
+                {isPack && (
+                  <View style={styles.lineRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={formStyles.label}>Unit name (e.g. tablet, egg) *</Text>
+                      <TextInput style={[formStyles.input, styles.small]} value={l.unit ?? ""} onChangeText={(v) => update(l.key, { unit: v })} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={formStyles.label}>Units per pack (e.g. 12) *</Text>
+                      <TextInput style={[formStyles.input, styles.small]} keyboardType="number-pad" value={l.packSize} onChangeText={(v) => update(l.key, { packSize: v })} />
+                    </View>
+                  </View>
+                )}
                 {l.unit_type === "weight" && (
                   <SegmentedControl
                     options={WEIGHT_UNITS}
@@ -381,19 +564,60 @@ export default function NewPurchase() {
               </View>
             )}
 
+            {isPack && l.product_id && (
+              <Text style={[formStyles.muted, { marginTop: 4 }]}>{`1 pack = ${l.packSize} ${l.unit ?? ""}`}</Text>
+            )}
             <View style={styles.lineRow}>
               <View style={{ flex: 1 }}>
-                <Text style={formStyles.label}>{l.unit_type === "weight" ? `Quantity (${l.unit ?? "kg"})` : "Quantity"}</Text>
+                <Text style={formStyles.label}>
+                  {isPack ? "Packs" : l.unit_type === "weight" ? `Quantity (${l.unit ?? "kg"})` : "Quantity"}
+                </Text>
                 <TextInput style={[formStyles.input, styles.small]} keyboardType="decimal-pad" value={l.qty} onChangeText={(v) => update(l.key, { qty: v })} />
               </View>
+              {isPack && (
+                <View style={{ flex: 1 }}>
+                  <Text style={formStyles.label}>{`Loose ${l.unit || "units"}`}</Text>
+                  <TextInput
+                    style={[formStyles.input, styles.small]}
+                    keyboardType="number-pad"
+                    placeholder="0"
+                    value={l.loose}
+                    onChangeText={(v) => update(l.key, { loose: v })}
+                  />
+                </View>
+              )}
               <View style={{ flex: 1 }}>
-                <Text style={formStyles.label}>Cost per unit (Rs.)</Text>
+                <Text style={formStyles.label}>{isPack ? "Cost per pack (Rs.)" : "Cost per unit (Rs.)"}</Text>
                 <TextInput style={[formStyles.input, styles.small]} keyboardType="decimal-pad" value={l.cost} onChangeText={(v) => update(l.key, { cost: v })} />
               </View>
             </View>
 
+            {/* New pack product: pack price and single-unit price. */}
+            {!l.product_id && isPack && (
+              <View style={styles.lineRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={formStyles.label}>Price for a full pack (Rs.) *</Text>
+                  <TextInput style={[formStyles.input, styles.small]} keyboardType="decimal-pad" value={l.packSell} onChangeText={(v) => update(l.key, { packSell: v })} />
+                  {packSuggest != null && l.packSell.trim() === "" && (
+                    <Pressable onPress={() => update(l.key, { packSell: String(packSuggest) })}>
+                      <Text style={styles.link}>{`Use ${formatCurrency(packSuggest)} (20% profit)`}</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={formStyles.label}>{`Price per single ${l.unit || "unit"} (Rs.) *`}</Text>
+                  <TextInput style={[formStyles.input, styles.small]} keyboardType="decimal-pad" value={l.sell} onChangeText={(v) => update(l.key, { sell: v })} />
+                  {singleSuggest != null && l.sell.trim() === "" && (
+                    <Pressable onPress={() => update(l.key, { sell: String(singleSuggest) })}>
+                      <Text style={styles.link}>{`Use ${formatCurrency(singleSuggest)}`}</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            )}
+
             {/* New product: its selling price, with a suggestion from the cost. */}
-            {!l.product_id && (
+            {!l.product_id && !isPack && (
               <View>
                 <Text style={formStyles.label}>Selling price (Rs.) *</Text>
                 <TextInput style={[formStyles.input, styles.small]} keyboardType="decimal-pad" value={l.sell} onChangeText={(v) => update(l.key, { sell: v })} />
@@ -439,15 +663,89 @@ export default function NewPurchase() {
               </View>
             )}
 
-            <Text style={[formStyles.muted, { marginTop: 6 }]}>{formatCurrency(lineTotal)}</Text>
+            {/* Supplier's deal on this line */}
+            {l.showDeal ? (
+              <View style={styles.deal}>
+                <View style={styles.lineRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={formStyles.label}>{isPack ? `Free / bonus (${l.unit || "units"})` : "Free / bonus qty"}</Text>
+                    <TextInput
+                      style={[formStyles.input, styles.small]}
+                      keyboardType="decimal-pad"
+                      placeholder="0"
+                      value={l.free}
+                      onChangeText={(v) => update(l.key, { free: v })}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={formStyles.label}>Discount on this item</Text>
+                    <TextInput
+                      style={[formStyles.input, styles.small]}
+                      keyboardType="decimal-pad"
+                      placeholder="0"
+                      value={l.discValue}
+                      onChangeText={(v) => update(l.key, { discValue: v })}
+                    />
+                  </View>
+                </View>
+                <SegmentedControl options={DISCOUNT_TYPES} value={l.discType} onChange={(v) => update(l.key, { discType: v })} />
+              </View>
+            ) : (
+              <Pressable onPress={() => update(l.key, { showDeal: true })} style={{ marginTop: 6 }}>
+                <Text style={styles.link}>+ Discount or free items</Text>
+              </Pressable>
+            )}
+
+            <View style={[formStyles.rowBetween, { marginTop: 6 }]}>
+              <Text style={formStyles.muted}>
+                {(num(l.free) || 0) > 0 || isPack ? `Stock in: ${b.qty + (num(l.free) || 0)}${isPack ? ` ${l.unit ?? ""}` : ""}` : ""}
+              </Text>
+              <Text style={formStyles.muted}>{formatCurrency(lineTotal)}</Text>
+            </View>
+            {hasDeal && listCost > 0 && Math.abs(real - listCost) > 0.005 && (
+              <Text style={styles.realCost}>{`Real cost per unit: ${formatCurrency(Math.round(real * 100) / 100)}`}</Text>
+            )}
           </View>
         );
       })}
 
-      {/* 3. Payment */}
-      <View style={[formStyles.card, formStyles.rowBetween, { marginTop: theme.spacing.md }]}>
-        <Text style={formStyles.muted}>Bill total</Text>
-        <Text style={formStyles.big}>{formatCurrency(total)}</Text>
+      {/* 3. Discount on the whole bill */}
+      {lines.length > 0 && (
+        <>
+          <Text style={formStyles.sectionTitle}>Supplier discount on the bill</Text>
+          <View style={styles.lineRow}>
+            <TextInput
+              style={[formStyles.input, { flex: 1 }]}
+              keyboardType="decimal-pad"
+              placeholder="0"
+              value={billDiscValue}
+              onChangeText={setBillDiscValue}
+            />
+            <View style={{ width: 140 }}>
+              <SegmentedControl options={DISCOUNT_TYPES} value={billDiscType} onChange={setBillDiscType} />
+            </View>
+          </View>
+        </>
+      )}
+
+      {/* 4. Payment */}
+      <View style={[formStyles.card, { marginTop: theme.spacing.md, gap: 4 }]}>
+        {(lineDiscounts > 0 || billDiscount > 0) && (
+          <>
+            <View style={formStyles.rowBetween}>
+              <Text style={formStyles.muted}>Items</Text>
+              <Text style={formStyles.muted}>{formatCurrency(itemsGross)}</Text>
+            </View>
+            <View style={formStyles.rowBetween}>
+              <Text style={formStyles.muted}>Discount</Text>
+              <Text style={{ color: theme.colors.success }}>{`- ${formatCurrency(lineDiscounts + billDiscount)}`}</Text>
+            </View>
+          </>
+        )}
+        <View style={formStyles.rowBetween}>
+          <Text style={formStyles.muted}>Bill total</Text>
+          <Text style={formStyles.big}>{formatCurrency(total)}</Text>
+        </View>
       </View>
 
       <Text style={formStyles.label}>Amount paid now</Text>
@@ -461,7 +759,20 @@ export default function NewPurchase() {
         }}
       />
       {hasSupplier && total - paidNum > 0.005 && (
-        <Text style={formStyles.hint}>{`${formatCurrency(total - paidNum)} will be added to what you owe this supplier.`}</Text>
+        <>
+          <Text style={formStyles.hint}>{`${formatCurrency(total - paidNum)} will be added to what you owe this supplier.`}</Text>
+          <Text style={formStyles.label}>Pay the rest by</Text>
+          <SegmentedControl
+            options={[
+              { label: "No date", value: "none" },
+              { label: "7 days", value: "7" },
+              { label: "15 days", value: "15" },
+              { label: "30 days", value: "30" },
+            ]}
+            value={payBy}
+            onChange={setPayBy}
+          />
+        </>
       )}
       <SegmentedControl options={METHODS} value={method} onChange={setMethod} />
       <TextInput
@@ -493,4 +804,6 @@ const styles = StyleSheet.create({
   small: { marginBottom: 4 },
   priceNote: { backgroundColor: "#FEF3C7", borderRadius: 8, padding: 10, marginTop: 8 },
   priceNoteText: { color: "#92400E", fontSize: 13 },
+  deal: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.colors.raised },
+  realCost: { color: theme.colors.success, fontSize: 13, marginTop: 4 },
 });

@@ -7,7 +7,28 @@ import { printHtmlOnWeb } from "./printWeb";
 // A4 at 72 DPI (PDF points). Thermal receipts are 80mm wide; height is generous
 // since these are continuous-feed receipts, not fixed-size pages.
 const A4_SIZE = { width: 595, height: 842 };
-const THERMAL_SIZE = { width: 226, height: 1600 };
+// Per-business receipt look, set by useBusiness when the business loads.
+let receipt = { footer: null as string | null, showLogo: true, width: 80 as 58 | 80 };
+export function setReceiptSettings(next: { footer?: string | null; showLogo?: boolean; width?: number | null }) {
+  receipt = {
+    footer: next.footer?.trim() ? next.footer.trim() : null,
+    showLogo: next.showLogo !== false,
+    width: next.width === 58 ? 58 : 80,
+  };
+}
+function receiptFooter(fallback: string) {
+  const text = receipt.footer ?? fallback;
+  const safe = text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  return safe + MADE_WITH;
+}
+
+// Small EZBZ mark under every bill.
+const MADE_WITH = '<div style="margin-top:8px;display:flex;align-items:center;justify-content:center;gap:4px;font-size:9px;color:#94A3B8"><svg width="14" height="11" viewBox="18 25 64 50"><path d="M20 47A20 20 0 0 1 60 47Z" fill="#2563EB"/><path d="M40 53A20 20 0 0 0 80 53Z" fill="#FFB020"/></svg>ezbz</div>';
+
+// 80mm ≈ 226pt, 58mm ≈ 164pt.
+function thermalSize() {
+  return { width: receipt.width === 58 ? 164 : 226, height: 1600 };
+}
 
 async function printOrShare(html: string, size: { width: number; height: number }) {
   if (Platform.OS === "web") {
@@ -140,7 +161,7 @@ function buildA4InvoiceHTML(
   </style></head><body>
     <div class="header">
       <div class="brand">
-        ${business.logo_url ? `<img class="logo" src="${business.logo_url}" />` : ""}
+        ${business.logo_url && receipt.showLogo ? `<img class="logo" src="${business.logo_url}" />` : ""}
         <div><h1>${escapeHtml(business.name)}</h1>
         ${business.phone ? `<div class="muted">${escapeHtml(business.phone)}</div>` : ""}
         ${business.address ? `<div class="muted">${escapeHtml(business.address)}</div>` : ""}
@@ -168,7 +189,7 @@ function buildA4InvoiceHTML(
       ${credited > 0 ? `<div class="totals-row"><span>Return Credit</span><span>${money(credited)}</span></div>` : ""}
       ${due > 0 ? `<div class="totals-row" style="color:#D97706;font-weight:600"><span>Due</span><span>${money(due)}</span></div>` : ""}
     </div>
-    <div class="footer">Thank you for your business</div>
+    <div class="footer">${receiptFooter("Thank you for your business")}</div>
   </body></html>`;
 }
 
@@ -191,9 +212,9 @@ function buildThermalInvoiceHTML(
 
   return `
   <html><head><meta charset="utf-8" /><style>
-    @page { size: 80mm auto; margin: 0; }
+    @page { size: ${receipt.width}mm auto; margin: 0; }
     * { box-sizing: border-box; }
-    html, body { width: 80mm; }
+    html, body { width: ${receipt.width}mm; }
     body { font-family: 'Courier New', Courier, monospace; margin: 0; padding: 3mm; font-size: 12px; color: #000; }
     .center { text-align: center; }
     .line { border-top: 1px dashed #000; margin: 2mm 0; }
@@ -219,7 +240,7 @@ function buildThermalInvoiceHTML(
     ${credited > 0 ? `<div class="row"><span>Return Credit</span><span>${credited.toFixed(2)}</span></div>` : ""}
     ${due > 0 ? `<div class="row bold"><span>Due</span><span>${due.toFixed(2)}</span></div>` : ""}
     <div class="line"></div>
-    <div class="center">Thank you!</div>
+    <div class="center">${receiptFooter("Thank you!")}</div>
   </body></html>`;
 }
 
@@ -231,7 +252,7 @@ export async function generateAndShareInvoice(
   format: InvoiceFormat = "a4",
 ) {
   if (format === "thermal") {
-    await printOrShare(buildThermalInvoiceHTML(business, customer, order, items), THERMAL_SIZE);
+    await printOrShare(buildThermalInvoiceHTML(business, customer, order, items), thermalSize());
   } else {
     await printOrShare(buildA4InvoiceHTML(business, customer, order, items), A4_SIZE);
   }
@@ -252,9 +273,9 @@ function buildPaymentReceiptHTML(
 ) {
   return `
   <html><head><meta charset="utf-8" /><style>
-    @page { size: 80mm auto; margin: 0; }
+    @page { size: ${receipt.width}mm auto; margin: 0; }
     * { box-sizing: border-box; }
-    html, body { width: 80mm; }
+    html, body { width: ${receipt.width}mm; }
     body { font-family: 'Courier New', Courier, monospace; margin: 0; padding: 3mm; font-size: 12px; color: #000; }
     .center { text-align: center; }
     .line { border-top: 1px dashed #000; margin: 2mm 0; }
@@ -275,7 +296,7 @@ function buildPaymentReceiptHTML(
     <div class="row"><span>Total Paid</span><span>${money(data.totalPaid)}</span></div>
     <div class="row bold"><span>Balance Due</span><span>${money(data.totalDue)}</span></div>
     <div class="line"></div>
-    <div class="center">Thank you!</div>
+    <div class="center">${receiptFooter("Thank you!")}</div>
   </body></html>`;
 }
 
@@ -283,7 +304,7 @@ export async function generatePaymentReceipt(
   business: InvoiceBusiness,
   data: PaymentReceiptData,
 ) {
-  await printOrShare(buildPaymentReceiptHTML(business, data), THERMAL_SIZE);
+  await printOrShare(buildPaymentReceiptHTML(business, data), thermalSize());
 }
 
 type StatementOrder = {
@@ -349,7 +370,7 @@ function buildCustomerStatementHTML(
   </style></head><body>
     <div class="header">
       <div class="brand">
-        ${business.logo_url ? `<img class="logo" src="${business.logo_url}" />` : ""}
+        ${business.logo_url && receipt.showLogo ? `<img class="logo" src="${business.logo_url}" />` : ""}
         <div><h1>${escapeHtml(business.name)}</h1>
         ${business.phone ? `<div class="muted">${escapeHtml(business.phone)}</div>` : ""}
         </div>
@@ -371,7 +392,7 @@ function buildCustomerStatementHTML(
       ${totalCredited > 0 ? `<div class="totals-row"><span>Return Credits</span><span>${money(totalCredited)}</span></div>` : ""}
       <div class="totals-row grand"><span>Balance Due</span><span>${money(totalDue)}</span></div>
     </div>
-    <div class="footer">Thank you for your business</div>
+    <div class="footer">${receiptFooter("Thank you for your business")}</div>
   </body></html>`;
 }
 
@@ -401,9 +422,9 @@ function buildThermalCustomerStatementHTML(
 
   return `
   <html><head><meta charset="utf-8" /><style>
-    @page { size: 80mm auto; margin: 0; }
+    @page { size: ${receipt.width}mm auto; margin: 0; }
     * { box-sizing: border-box; }
-    html, body { width: 80mm; }
+    html, body { width: ${receipt.width}mm; }
     body { font-family: 'Courier New', Courier, monospace; margin: 0; padding: 3mm; font-size: 12px; color: #000; }
     .center { text-align: center; }
     .line { border-top: 1px dashed #000; margin: 2mm 0; }
@@ -426,7 +447,7 @@ function buildThermalCustomerStatementHTML(
     ${totalCredited > 0 ? `<div class="row"><span>Return Credits</span><span>${money(totalCredited)}</span></div>` : ""}
     <div class="row bold"><span>Balance Due</span><span>${money(totalDue)}</span></div>
     <div class="line"></div>
-    <div class="center">Thank you!</div>
+    <div class="center">${receiptFooter("Thank you!")}</div>
   </body></html>`;
 }
 
@@ -438,7 +459,7 @@ export async function generateCustomerStatement(
   format: InvoiceFormat = "a4",
 ) {
   if (format === "thermal") {
-    await printOrShare(buildThermalCustomerStatementHTML(business, customerName, customerPhone, orders), THERMAL_SIZE);
+    await printOrShare(buildThermalCustomerStatementHTML(business, customerName, customerPhone, orders), thermalSize());
   } else {
     await printOrShare(buildCustomerStatementHTML(business, customerName, customerPhone, orders), A4_SIZE);
   }
@@ -512,7 +533,7 @@ function buildA4ReturnReceiptHTML(
   </style></head><body>
     <div class="header">
       <div class="brand">
-        ${business.logo_url ? `<img class="logo" src="${business.logo_url}" />` : ""}
+        ${business.logo_url && receipt.showLogo ? `<img class="logo" src="${business.logo_url}" />` : ""}
         <div><h1>${escapeHtml(business.name)}</h1>
         ${business.phone ? `<div class="muted">${escapeHtml(business.phone)}</div>` : ""}
         ${business.address ? `<div class="muted">${escapeHtml(business.address)}</div>` : ""}
@@ -538,7 +559,7 @@ function buildA4ReturnReceiptHTML(
       <div class="totals-row grand"><span>Net Refund</span><span>${money(ret.net_amount)}</span></div>
       ${returnSettlementRows(ret, false)}
     </div>
-    <div class="footer">Thank you for your business</div>
+    <div class="footer">${receiptFooter("Thank you for your business")}</div>
   </body></html>`;
 }
 
@@ -560,9 +581,9 @@ function buildThermalReturnReceiptHTML(
 
   return `
   <html><head><meta charset="utf-8" /><style>
-    @page { size: 80mm auto; margin: 0; }
+    @page { size: ${receipt.width}mm auto; margin: 0; }
     * { box-sizing: border-box; }
-    html, body { width: 80mm; }
+    html, body { width: ${receipt.width}mm; }
     body { font-family: 'Courier New', Courier, monospace; margin: 0; padding: 3mm; font-size: 12px; color: #000; }
     .center { text-align: center; }
     .line { border-top: 1px dashed #000; margin: 2mm 0; }
@@ -587,7 +608,7 @@ function buildThermalReturnReceiptHTML(
     <div class="row bold"><span>Net Refund</span><span>${Number(ret.net_amount).toFixed(2)}</span></div>
     ${returnSettlementRows(ret, true)}
     <div class="line"></div>
-    <div class="center">Thank you!</div>
+    <div class="center">${receiptFooter("Thank you!")}</div>
   </body></html>`;
 }
 
@@ -599,7 +620,7 @@ export async function generateReturnReceipt(
   format: InvoiceFormat = "a4",
 ) {
   if (format === "thermal") {
-    await printOrShare(buildThermalReturnReceiptHTML(business, customer, ret, items), THERMAL_SIZE);
+    await printOrShare(buildThermalReturnReceiptHTML(business, customer, ret, items), thermalSize());
   } else {
     await printOrShare(buildA4ReturnReceiptHTML(business, customer, ret, items), A4_SIZE);
   }

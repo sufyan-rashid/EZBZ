@@ -20,6 +20,8 @@ type Purchase = {
   total: number;
   amount_paid: number;
   created_at: string;
+  status: string;
+  due_date: string | null;
   suppliers: { name: string } | null;
 };
 
@@ -42,7 +44,7 @@ export default function PurchasesHome() {
       supabase.rpc("get_suppliers_with_balance", { p_business_id: business.id }),
       supabase
         .from("purchases")
-        .select("id, purchase_number, total, amount_paid, created_at, suppliers(name)")
+        .select("id, purchase_number, total, amount_paid, status, due_date, created_at, suppliers(name)")
         .eq("business_id", business.id)
         .order("created_at", { ascending: false })
         .limit(100),
@@ -67,7 +69,7 @@ export default function PurchasesHome() {
     );
   }
 
-  const owed = suppliers.reduce((sum, s) => sum + Number(s.balance), 0);
+  const owed = suppliers.reduce((sum, s) => sum + Math.max(0, Number(s.balance)), 0);
 
   return (
     <View style={[formStyles.screen, { padding: theme.spacing.lg }]}>
@@ -106,6 +108,8 @@ export default function PurchasesHome() {
               </View>
               {Number(item.balance) > 0 ? (
                 <StatusPill tone="warning" label={`You owe ${formatCurrency(item.balance)}`} />
+              ) : Number(item.balance) < 0 ? (
+                <StatusPill tone="success" label={`Owes you ${formatCurrency(-item.balance)}`} />
               ) : (
                 <StatusPill tone="muted" label="Settled" />
               )}
@@ -125,7 +129,7 @@ export default function PurchasesHome() {
           renderItem={({ item }) => {
             const due = Number(item.total) - Number(item.amount_paid);
             return (
-              <ListRow>
+              <ListRow onPress={() => router.push({ pathname: "/(app)/more/purchases/[id]", params: { id: item.id } })}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={listStyles.primary} numberOfLines={1}>{item.suppliers?.name ?? "No supplier"}</Text>
                   <Text style={listStyles.secondary}>
@@ -135,7 +139,16 @@ export default function PurchasesHome() {
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 4 }}>
                   <Text style={listStyles.amount}>{formatCurrency(item.total)}</Text>
-                  {due > 0 && <StatusPill tone="warning" label={`Due ${formatCurrency(due)}`} />}
+                  {item.status === "cancelled" ? (
+                    <StatusPill tone="muted" label="Cancelled" />
+                  ) : (
+                    due > 0 && <StatusPill tone="warning" label={`Due ${formatCurrency(due)}`} />
+                  )}
+                  {item.status !== "cancelled" && due > 0 && item.due_date && (
+                    <Text style={[listStyles.secondary, new Date(item.due_date) < new Date() && { color: theme.colors.error }]}>
+                      {`Pay by ${new Date(item.due_date).toLocaleDateString()}`}
+                    </Text>
+                  )}
                 </View>
               </ListRow>
             );

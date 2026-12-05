@@ -68,7 +68,7 @@ export function Panel({ email }: { email: string }) {
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand">EZBZ <span>Admin</span></div>
+        <div className="brand"><img src="/favicon.svg" alt="" className="brand-icon" />EZBZ <span>Admin</span></div>
         <nav className="tabs">
           {TABS.map((t) => (
             <a key={t.key} href={`#${t.key}`} className={tab === t.key ? "active" : ""}>

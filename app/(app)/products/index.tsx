@@ -5,6 +5,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { SearchInput } from "../../../src/components/search-input";
+import { SegmentedControl } from "../../../src/components/segmented-control";
 import { Button } from "../../../src/components/button";
 import { can } from "../../../src/lib/permissions";
 import { formatQuantity, UnitType } from "../../../src/lib/units";
@@ -46,6 +47,8 @@ export default function ProductsList() {
   const canEdit = can(permissions, "products", "edit");
   const router = useRouter();
   const isDesktop = useIsDesktop();
+  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
 
@@ -53,7 +56,7 @@ export default function ProductsList() {
     if (!business) return;
     let query = supabase
       .from("products")
-      .select("id, name, sku, selling_price, stock_quantity, low_stock_threshold, unit_type, unit, pack_size, pack_price")
+      .select("id, name, sku, category_id, selling_price, stock_quantity, low_stock_threshold, unit_type, unit, pack_size, pack_price")
       .eq("business_id", business.id)
       .eq("is_active", true)
       .order("name");
@@ -63,7 +66,10 @@ export default function ProductsList() {
     const { data, error } = await query;
     if (error) console.log("Error fetching products:", error.message);
     setProducts(data ?? []);
+    const { data: cats } = await supabase.from("product_categories").select("id, name").eq("business_id", business.id).order("name");
+    setCategories(cats ?? []);
   }, [business?.id, search]);
+  const shownProducts = categoryFilter ? products.filter((p: any) => p.category_id === categoryFilter) : products;
 
   useFocusEffect(
     useCallback(() => {
@@ -96,6 +102,11 @@ export default function ProductsList() {
               <Text style={styles.categoriesLink}>Manage Categories</Text>
             </Pressable>
           )}
+          {canEdit && (
+            <Pressable onPress={() => router.push("/(app)/products/bulk-price", { withAnchor: true })}>
+              <Text style={styles.categoriesLink}>Change prices</Text>
+            </Pressable>
+          )}
           {canAdd && (
             <Pressable onPress={() => router.push("/(app)/products/import")}>
               <Text style={styles.categoriesLink}>Import CSV</Text>
@@ -104,8 +115,19 @@ export default function ProductsList() {
         </View>
       )}
 
+      {categories.length > 0 && (
+        <SegmentedControl
+          options={[{ label: "All", value: "" }, ...categories.map((c) => ({ label: c.name, value: c.id }))]}
+          value={categoryFilter}
+          onChange={setCategoryFilter}
+        />
+      )}
       <FlatList
-        data={products}
+
+        refreshing={false}
+
+        onRefresh={loadProducts}
+        data={shownProducts}
         keyExtractor={(item) => item.id}
         style={listStyles.card}
         ListHeaderComponent={isDesktop && products.length > 0 ? <ListHeader columns={COLUMNS} /> : null}

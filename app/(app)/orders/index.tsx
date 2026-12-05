@@ -6,6 +6,7 @@ import { supabase } from "../../../src/lib/supabase";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
 import { SearchInput } from "../../../src/components/search-input";
+import { SegmentedControl } from "../../../src/components/segmented-control";
 import { Button } from "../../../src/components/button";
 import { can } from "../../../src/lib/permissions";
 import { formatCurrency } from "../../../src/lib/currency";
@@ -41,6 +42,7 @@ export default function OrdersList() {
   const isDesktop = useIsDesktop();
   const [orders, setOrders] = useState<Order[]>([]);
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "today" | "week" | "udhaar" | "cancelled">("all");
 
   const load = useCallback(async () => {
     if (!business) return;
@@ -49,13 +51,25 @@ export default function OrdersList() {
       .select("id, order_number, status, total, amount_paid, credited_amount, created_at, customers(name)")
       .eq("business_id", business.id)
       .order("created_at", { ascending: false });
-    if (search.trim()) {
-      query = query.ilike("order_number", `%${search.trim()}%`);
-    }
     const { data, error } = await query;
     if (error) console.log("Error fetching orders:", error.message);
     setOrders((data as any) ?? []);
-  }, [business?.id, search]);
+  }, [business?.id]);
+
+  // Search by order number or customer, and quick filters, on the loaded list.
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const weekAgo = new Date(startOfToday.getTime() - 6 * 86400000);
+  const q = search.trim().toLowerCase();
+  const visibleOrders = orders.filter((o) => {
+    const due = Number(o.total) - Number(o.amount_paid) - Number(o.credited_amount ?? 0);
+    if (filter === "today" && new Date(o.created_at) < startOfToday) return false;
+    if (filter === "week" && new Date(o.created_at) < weekAgo) return false;
+    if (filter === "udhaar" && !(o.status !== "cancelled" && due > 0.005)) return false;
+    if (filter === "cancelled" && o.status !== "cancelled") return false;
+    if (q && !o.order_number.toLowerCase().includes(q) && !(o.customers?.name ?? "walk-in").toLowerCase().includes(q)) return false;
+    return true;
+  });
 
   useFocusEffect(
     useCallback(() => {
@@ -76,7 +90,7 @@ export default function OrdersList() {
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <SearchInput style={styles.search} placeholder="Search order number..." value={search} onChangeText={setSearch} />
+        <SearchInput style={styles.search} placeholder="Search order or customer..." value={search} onChangeText={setSearch} />
         {canAdd && (
           <Button title="+ New" size="sm" onPress={() => router.push("/(app)/orders/new")} />
         )}
@@ -89,8 +103,21 @@ export default function OrdersList() {
           </Text>
         </Pressable>
       )}
+      <SegmentedControl
+        options={[
+          { label: "All", value: "all" },
+          { label: "Today", value: "today" },
+          { label: "7 days", value: "week" },
+          { label: "Udhaar", value: "udhaar" },
+          { label: "Cancelled", value: "cancelled" },
+        ]}
+        value={filter}
+        onChange={setFilter}
+      />
       <FlatList
-        data={orders}
+        refreshing={false}
+        onRefresh={load}
+        data={visibleOrders}
         keyExtractor={(item) => item.id}
         style={listStyles.card}
         ListHeaderComponent={isDesktop && orders.length > 0 ? <ListHeader columns={COLUMNS} /> : null}

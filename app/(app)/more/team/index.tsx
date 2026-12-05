@@ -124,6 +124,12 @@ export default function Team() {
         </Text>
       </View>
 
+      <Button
+        title="Activity: who did what"
+        variant="outline"
+        onPress={() => router.push("/(app)/more/team/activity", { withAnchor: true })}
+        style={{ marginBottom: theme.spacing.sm }}
+      />
       {canAdd && (
         <Button
           title="+ Invite Team Member"

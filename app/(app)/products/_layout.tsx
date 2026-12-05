@@ -17,6 +17,7 @@ export default function ProductsLayout() {
       <Stack.Screen name="[id]" options={{ title: t("Edit Product") }} />
       <Stack.Screen name="categories" options={{ title: t("Categories") }} />
       <Stack.Screen name="import" options={{ title: t("Import Products") }} />
+      <Stack.Screen name="bulk-price" options={{ title: t("Change prices") }} />
     </Stack>
   );
 }

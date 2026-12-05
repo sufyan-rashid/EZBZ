@@ -26,20 +26,25 @@ export default function More() {
 
   const groups = [
     {
-      title: "Business",
+      title: "Daily work",
       items: [
+        { name: "Purchases & Suppliers", route: "/(app)/more/purchases", show: can(permissions, "purchases", "view") },
+        { name: "Returns", route: "/(app)/more/returns", show: can(permissions, "returns", "view") },
+        { name: "Expenses", route: "/(app)/more/expenses", show: can(permissions, "expenses", "view") },
+        { name: "Inventory", route: "/(app)/more/inventory", show: can(permissions, "inventory", "view") },
         {
           name: pendingTotal > 0 ? `Pending Sync (${pendingTotal})` : "Pending Sync",
           route: "/(app)/more/pending-sync",
           show: true,
         },
-        { name: "Expenses", route: "/(app)/more/expenses", show: can(permissions, "expenses", "view") },
-        { name: "Purchases & Suppliers", route: "/(app)/more/purchases", show: can(permissions, "purchases", "view") },
-        { name: "Inventory", route: "/(app)/more/inventory", show: can(permissions, "inventory", "view") },
-        { name: "Returns", route: "/(app)/more/returns", show: can(permissions, "returns", "view") },
+      ],
+    },
+    {
+      title: "Accounts",
+      items: [
         { name: "Reports", route: "/(app)/more/reports", show: can(permissions, "reports", "view") },
-        { name: "Business Settings", route: "/(app)/more/settings", show: can(permissions, "settings", "view") },
         { name: "Data", route: "/(app)/more/data", show: can(permissions, "data", "view") },
+        { name: "Business Settings", route: "/(app)/more/settings", show: can(permissions, "settings", "view") },
       ],
     },
     {

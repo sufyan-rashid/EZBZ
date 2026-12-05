@@ -37,6 +37,8 @@ export default function EditProduct() {
   const [packPrice, setPackPrice] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
   const [costPrice, setCostPrice] = useState("");
+  // Members without "see cost prices" get no cost back and must not save one.
+  const [costVisible, setCostVisible] = useState(true);
   const [stockRaw, setStockRaw] = useState(0);
   const [lowStockThreshold, setLowStockThreshold] = useState("5");
   const [description, setDescription] = useState("");
@@ -75,7 +77,9 @@ export default function EditProduct() {
           // per-pack figure here since that's how the owner buys and thinks
           // about it for pack-type products (converted back on save).
           const packSizeForCost = data.pack_size ?? null;
-          const cost = (await fetchProductCosts(data.business_id, [data.id]))[data.id] ?? 0;
+          const costs = await fetchProductCosts(data.business_id, [data.id]);
+          setCostVisible(costs[data.id] !== undefined);
+          const cost = costs[data.id] ?? 0;
           setCostPrice(
             data.unit_type === "pack" && packSizeForCost
               ? String(Math.round(cost * packSizeForCost * 100) / 100)
@@ -97,7 +101,7 @@ export default function EditProduct() {
     if (!name.trim()) return showAlert("Missing info", "Product name is required.");
     if (isNaN(priceNum) || priceNum < 0)
       return showAlert("Invalid price", "Selling price must be 0 or more.");
-    if (isNaN(costNum) || costNum < 0)
+    if (costVisible && (isNaN(costNum) || costNum < 0))
       return showAlert("Invalid price", "Cost price must be 0 or more.");
     if (unitType === "pack" && (isNaN(packPriceNum!) || packPriceNum! < 0))
       return showAlert("Invalid price", "Pack price must be 0 or more.");
@@ -114,7 +118,7 @@ export default function EditProduct() {
         sku: sku.trim() || null,
         category_id: categoryId || null,
         selling_price: priceNum,
-        cost_price: storedCostPrice,
+        ...(costVisible ? { cost_price: storedCostPrice } : {}),
         pack_price: packPriceNum,
         low_stock_threshold: parseFloat(lowStockThreshold || "5"),
         description: description.trim() || null,
@@ -232,14 +236,16 @@ export default function EditProduct() {
         onChangeText={setSellingPrice}
         editable={canEdit}
       />
-      <TextInput
-        style={styles.input}
-        placeholder={unitType === "pack" ? "Cost Price per Pack (Rs.) *" : "Cost Price (Rs.) *"}
-        keyboardType="decimal-pad"
-        value={costPrice}
-        onChangeText={setCostPrice}
-        editable={canEdit}
-      />
+      {costVisible && (
+        <TextInput
+          style={styles.input}
+          placeholder={unitType === "pack" ? "Cost Price per Pack (Rs.) *" : "Cost Price (Rs.) *"}
+          keyboardType="decimal-pad"
+          value={costPrice}
+          onChangeText={setCostPrice}
+          editable={canEdit}
+        />
+      )}
       {unitType === "pack" && (
         <Text style={styles.stockHint}>
           What a full pack costs you — not the per-unit cost. Profit is worked out per base unit
@@ -252,11 +258,17 @@ export default function EditProduct() {
           {formatQuantity(stockRaw, { unit_type: unitType, unit: unitLabel, pack_size: packSize, pack_price: null })}
         </Text>
       </View>
-      <Text style={styles.stockHint}>
-        {can(permissions, "inventory", "edit")
-          ? "Stock is changed from More → Inventory, not here — every change gets a reason and a history."
-          : "Only someone with Inventory access can change stock levels."}
-      </Text>
+      {can(permissions, "inventory", "edit") ? (
+        <Button
+          title="Adjust stock"
+          variant="outline"
+          size="sm"
+          onPress={() => router.push({ pathname: "/(app)/more/inventory/[productId]", params: { productId: String(id) } })}
+          style={{ marginBottom: theme.spacing.md, alignSelf: "flex-start" }}
+        />
+      ) : (
+        <Text style={styles.stockHint}>Only someone with Inventory access can change stock levels.</Text>
+      )}
 
       <TextInput
         style={styles.input}

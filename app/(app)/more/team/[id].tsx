@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, StyleSheet, ScrollView } from "react-native";
+import { View, StyleSheet, ScrollView, Pressable } from "react-native";
 import { Text } from "../../../../src/components/translated";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
@@ -7,6 +7,8 @@ import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { can, GranularPermissions } from "../../../../src/lib/permissions";
 import { PermissionsGrid } from "../../../../src/components/permissions-grid";
+import { ROLE_PRESETS } from "./invite";
+
 import { Button } from "../../../../src/components/button";
 import { theme } from "../../../../src/lib/theme";
 
@@ -59,7 +61,7 @@ export default function EditTeamMember() {
   function handlePromote() {
     showAlert(
       "Make Co-Owner?",
-      `${name} will get full, permanent access equal to yours. There is currently no way to undo this or remove them from the app — that would need to be done directly in the database. Only proceed if you're sure.`,
+      `${name} will get full, permanent access equal to yours. You can remove them later from the Team screen.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -105,6 +107,17 @@ export default function EditTeamMember() {
       <Text style={styles.roleText}>{role}</Text>
 
       <Text style={styles.label}>What can they access?</Text>
+      <View style={{ flexDirection: "row", gap: 8, marginBottom: theme.spacing.md }}>
+        {ROLE_PRESETS.map((preset) => (
+          <Pressable
+            key={preset.label}
+            onPress={() => setPermissions(preset.permissions)}
+            style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: theme.colors.surface }}
+          >
+            <Text style={{ color: theme.colors.primary, fontWeight: "500" }}>{`${preset.label} preset`}</Text>
+          </Pressable>
+        ))}
+      </View>
       <PermissionsGrid permissions={permissions} onChange={setPermissions} />
 
       <Button

@@ -60,7 +60,7 @@ function compactAmount(value: number) {
 export default function Dashboard() {
   const insets = useSafeAreaInsets();
   const isDesktop = useIsDesktop();
-  const { business, permissions } = useBusiness();
+  const { business, permissions, role } = useBusiness();
   const canSeeFinancials = can(permissions, "reports", "view");
   const canViewOrders = can(permissions, "orders", "view");
   const canAddOrder = can(permissions, "orders", "add");
@@ -82,9 +82,31 @@ export default function Dashboard() {
   const [noReceiptToday, setNoReceiptToday] = useState({ count: 0, amount: 0 });
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const [owedToSuppliers, setOwedToSuppliers] = useState(0);
+  // First-days checklist for a new shop.
+  const [setup, setSetup] = useState<{ products: number; customers: number; team: number; orders: number } | null>(null);
+  const [setupHidden, setSetupHidden] = useState(true);
 
   const load = useCallback(async () => {
     if (!business) return;
+
+    // This month's copies of repeating expenses (rent, salary) appear on their day.
+    if (can(permissions, "expenses", "add")) await supabase.rpc("create_due_recurring_expenses", { p_business_id: business.id });
+
+    if (role === "Owner") {
+      const [pc, cc, mc, oc] = await Promise.all([
+        supabase.from("products").select("id", { count: "exact", head: true }).eq("business_id", business.id),
+        supabase.from("customers").select("id", { count: "exact", head: true }).eq("business_id", business.id),
+        supabase.from("business_members").select("id", { count: "exact", head: true }).eq("business_id", business.id),
+        supabase.from("orders").select("id", { count: "exact", head: true }).eq("business_id", business.id),
+      ]);
+      setSetup({ products: pc.count ?? 0, customers: cc.count ?? 0, team: mc.count ?? 0, orders: oc.count ?? 0 });
+      try {
+        setSetupHidden((await AsyncStorage.getItem(`ezbz_setup_done_${business.id}`)) === "1");
+      } catch {
+        setSetupHidden(false);
+      }
+    }
 
     const { data: statsData, error: statsError } = await supabase.rpc("get_dashboard_stats", {
       p_business_id: business.id,
@@ -130,6 +152,11 @@ export default function Dashboard() {
       setDismissed(JSON.parse((await AsyncStorage.getItem(DISMISSED_KEY)) ?? "[]"));
     } catch {
       setDismissed([]);
+    }
+
+    if (can(permissions, "purchases", "view")) {
+      const { data: sup } = await supabase.rpc("get_suppliers_with_balance", { p_business_id: business.id });
+      setOwedToSuppliers(((sup as { balance: number }[] | null) ?? []).reduce((s, r) => s + Math.max(0, Number(r.balance)), 0));
     }
 
     if (can(permissions, "returns", "view")) {
@@ -206,8 +233,55 @@ export default function Dashboard() {
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`);
   }
 
+  const setupSteps = setup
+    ? [
+        { done: setup.products > 0, label: "Add your products", href: "/(app)/products/new" as Href },
+        { done: setup.orders > 0, label: "Make your first sale", href: "/(app)/orders/new" as Href },
+        { done: setup.customers > 0, label: "Add a customer for udhaar", href: "/(app)/customers/new" as Href },
+        { done: !!business?.phone, label: "Add your shop's phone and address", href: "/(app)/more/settings" as Href },
+        { done: setup.team > 1, label: "Invite your staff", href: "/(app)/more/team/invite" as Href },
+      ]
+    : [];
+  const setupLeft = setupSteps.filter((x) => !x.done).length;
+  const setupCard =
+    setup && !setupHidden && setupLeft > 0 ? (
+      <Card title={`Get started · ${setupSteps.length - setupLeft} of ${setupSteps.length} done`} action="Hide" onAction={() => {
+        setSetupHidden(true);
+        if (business) AsyncStorage.setItem(`ezbz_setup_done_${business.id}`, "1").catch(() => {});
+      }}>
+        {setupSteps.map((x, i) => (
+          <Pressable
+            key={x.label}
+            onPress={() => !x.done && go(x.href)}
+            style={[styles.row, i === setupSteps.length - 1 && styles.rowLast]}
+          >
+            <Ionicons
+              name={x.done ? "checkmark-circle" : "ellipse-outline"}
+              size={18}
+              color={x.done ? theme.colors.success : theme.colors.muted}
+            />
+            <Text style={[styles.rowText, { flex: 1 }, x.done && { color: theme.colors.muted, textDecorationLine: "line-through" }]}>
+              {x.label}
+            </Text>
+            {!x.done && <Ionicons name="chevron-forward" size={16} color={theme.colors.muted} />}
+          </Pressable>
+        ))}
+      </Card>
+    ) : null;
+
+  // Low stock as a WhatsApp order list for the supplier.
+  function sendOrderList() {
+    const lines = [
+      `*${business?.name ?? ""}* — order list`,
+      ...lowStock.map((p) => `• ${p.name}: ${Math.max(Number(p.low_stock_threshold) * 2 - Number(p.stock_quantity), 1)}`),
+      "Shukriya!",
+    ];
+    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`);
+  }
+
   const notices = (
     <>
+      {setupCard}
       {announcements
         .filter((a) => !dismissed.includes(a.id))
         .map((a) => (
@@ -243,6 +317,15 @@ export default function Dashboard() {
           text={`${noReceiptToday.count} return${noReceiptToday.count === 1 ? "" : "s"} without a receipt today (${formatCurrency(noReceiptToday.amount)})`}
           action="View"
           onPress={() => go("/(app)/more/returns")}
+        />
+      )}
+      {owedToSuppliers > 0 && (
+        <Notice
+          icon="cube-outline"
+          color={theme.colors.textSecondary}
+          text={`You owe suppliers ${formatCurrency(owedToSuppliers)}`}
+          action="View"
+          onPress={() => go("/(app)/more/purchases")}
         />
       )}
       {lowStockCount > 0 && (
@@ -432,6 +515,11 @@ export default function Dashboard() {
           </View>
         ))
       )}
+      {lowStock.length > 0 && (
+        <Pressable onPress={sendOrderList} style={{ marginTop: 10 }}>
+          <Text style={styles.cardAction}>Send order list on WhatsApp</Text>
+        </Pressable>
+      )}
     </Card>
   );
 
@@ -537,16 +625,7 @@ export default function Dashboard() {
         <Ionicons name="logo-whatsapp" size={16} color={theme.colors.textSecondary} />
         {isDesktop && <Text style={styles.shareText}>Share today</Text>}
       </Pressable>
-      {!isDesktop && canAddOrder && (
-        <Pressable
-          style={({ pressed }) => [styles.newSale, pressed && styles.pressed]}
-          onPress={() => go("/(app)/orders/new")}
-          accessibilityRole="button"
-        >
-          <Ionicons name="add" size={18} color="#fff" />
-          <Text style={styles.newSaleText}>New sale</Text>
-        </Pressable>
-      )}
+      {/* On phones New sale is the floating button above the tabs. */}
     </View>
   );
 

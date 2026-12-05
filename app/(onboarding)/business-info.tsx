@@ -72,7 +72,6 @@ export default function BusinessInfo() {
         value={address}
         onChangeText={setAddress}
       />
-      <Text style={styles.hint}>Currency: PKR (fixed for now)</Text>
       <Button
         title={loading ? "Saving..." : "Continue"}
         onPress={handleContinue}

@@ -11,9 +11,10 @@ import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
 import { addPendingCustomerPayment, getQueuedPaymentTotalForCustomer } from "../../../src/lib/offlineQueue";
 import { generateCustomerStatement, InvoiceFormat } from "../../../src/lib/invoice";
 import { openWhatsApp } from "../../../src/lib/whatsapp";
-import { can } from "../../../src/lib/permissions";
+import { can, getSalesRules } from "../../../src/lib/permissions";
 import { formatCurrency, exceedsAmount } from "../../../src/lib/currency";
 import { Button } from "../../../src/components/button";
+import { SegmentedControl } from "../../../src/components/segmented-control";
 import { theme } from "../../../src/lib/theme";
 
 type Order = {
@@ -34,7 +35,7 @@ export default function CustomerProfile() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { session } = useAuth();
-  const { business, permissions } = useBusiness();
+  const { business, permissions, role } = useBusiness();
   const { isConnected } = useNetwork();
   const { refresh: refreshOfflineSync } = useOfflineSync();
   const canEdit = can(permissions, "customers", "edit");
@@ -44,7 +45,12 @@ export default function CustomerProfile() {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
+  const [creditLimit, setCreditLimit] = useState("");
   const [orders, setOrders] = useState<Order[]>([]);
+  // Khata: every sale, payment and return credit in date order with the
+  // running balance, like a paper ledger.
+  const [ledger, setLedger] = useState<{ key: string; at: string; label: string; debit: number; credit: number; balance: number }[]>([]);
+  const [view, setView] = useState<"khata" | "orders">("khata");
   const [returnedTotal, setReturnedTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
@@ -61,6 +67,7 @@ export default function CustomerProfile() {
       setEmail(data.email ?? "");
       setAddress(data.address ?? "");
       setNotes(data.notes ?? "");
+      setCreditLimit(data.credit_limit != null ? String(data.credit_limit) : "");
     }
     const { data: orderData, error: ordersError } = await supabase
       .from("orders")
@@ -75,6 +82,28 @@ export default function CustomerProfile() {
       .eq("customer_id", id);
     if (returnsError) console.log("Error fetching customer returns:", returnsError.message);
     setReturnedTotal((returnData ?? []).reduce((sum, r) => sum + Number(r.net_amount), 0));
+
+    const live = (orderData ?? []).filter((o: any) => o.status === "completed");
+    const liveIds = new Set(live.map((o: any) => o.id));
+    const [{ data: pays }, { data: credits }] = await Promise.all([
+      supabase.from("order_payments").select("id, order_id, amount, payment_method, received_at").eq("customer_id", id),
+      supabase.from("returns").select("id, return_number, credit_applied, created_at").eq("customer_id", id),
+    ]);
+    const rows = [
+      ...live.map((o: any) => ({ key: "o" + o.id, at: o.created_at, label: `Sale ${o.order_number}`, debit: Number(o.total), credit: 0 })),
+      ...((pays as any[]) ?? [])
+        .filter((x) => liveIds.has(x.order_id))
+        .map((x) => ({ key: "p" + x.id, at: x.received_at, label: `Payment (${x.payment_method ?? "cash"})`, debit: 0, credit: Number(x.amount) })),
+      ...((credits as any[]) ?? [])
+        .filter((r) => Number(r.credit_applied) > 0)
+        .map((r) => ({ key: "r" + r.id, at: r.created_at, label: `Return ${r.return_number}`, debit: 0, credit: Number(r.credit_applied) })),
+    ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.debit > 0 ? -1 : 1));
+    let running = 0;
+    const withBalance = rows.map((r) => {
+      running += r.debit - r.credit;
+      return { ...r, balance: Math.round(running * 100) / 100 };
+    });
+    setLedger(withBalance.reverse());
     setLoadingData(false);
   }, [id]);
 
@@ -141,6 +170,20 @@ export default function CustomerProfile() {
     }
     setPaymentAmount("");
     load();
+    const left = Math.max(0, totalDue - amount);
+    showAlert("Payment saved", `${formatCurrency(amount)} received. Udhaar left: ${formatCurrency(left)}.`, [
+      {
+        text: "Send receipt on WhatsApp",
+        onPress: () => {
+          if (!phone.trim()) return showAlert("No phone number", "Add a phone number for this customer first.");
+          openWhatsApp(
+            phone.trim(),
+            `Assalam o Alaikum ${name}! ${business?.name ?? ""} ko aap ki taraf se ${formatCurrency(amount)} mil gaye. Ab aap ke khate mein ${formatCurrency(left)} baqi hain. Shukriya!`,
+          );
+        },
+      },
+      { text: "OK" },
+    ]);
   }
 
   function handleRemindWhatsApp() {
@@ -183,6 +226,7 @@ export default function CustomerProfile() {
         email: email.trim() || null,
         address: address.trim() || null,
         notes: notes.trim() || null,
+        credit_limit: creditLimit.trim() === "" ? null : Math.max(0, parseFloat(creditLimit) || 0),
       })
       .eq("id", id);
     setLoading(false);
@@ -288,6 +332,14 @@ export default function CustomerProfile() {
         onChangeText={setNotes}
         editable={canEdit}
       />
+      <TextInput
+        style={styles.input}
+        placeholder="Udhaar limit (Rs., optional)"
+        keyboardType="decimal-pad"
+        value={creditLimit}
+        onChangeText={setCreditLimit}
+        editable={canEdit}
+      />
 
       {canEdit && (
         <Button
@@ -310,7 +362,7 @@ export default function CustomerProfile() {
             onPress={handleRemindWhatsApp}
             style={{ backgroundColor: "#25D366", marginBottom: theme.spacing.md }}
           />
-          {can(permissions, "orders", "edit") && (
+          {getSalesRules(permissions, role === "Owner").receive_payments && (
           <>
           <Text style={styles.historyTitle}>Record Payment</Text>
           <Text style={styles.paymentHint}>
@@ -338,8 +390,44 @@ export default function CustomerProfile() {
         </View>
       )}
 
-      <Text style={styles.historyTitle}>Order History</Text>
-      {orders.length === 0 ? (
+      <View style={{ marginTop: theme.spacing.lg }}>
+        <SegmentedControl
+          options={[
+            { label: "Khata", value: "khata" },
+            { label: "Orders", value: "orders" },
+          ]}
+          value={view}
+          onChange={setView}
+        />
+      </View>
+      {view === "khata" &&
+        (ledger.length === 0 ? (
+          <Text style={styles.empty}>No entries yet.</Text>
+        ) : (
+          <View style={styles.ledger}>
+            <View style={styles.ledgerHead}>
+              <Text style={[styles.ledgerCell, { flex: 2 }]}>Entry</Text>
+              <Text style={[styles.ledgerCell, styles.ledgerNum]}>Sale</Text>
+              <Text style={[styles.ledgerCell, styles.ledgerNum]}>Paid</Text>
+              <Text style={[styles.ledgerCell, styles.ledgerNum]}>Balance</Text>
+            </View>
+            {ledger.map((e) => (
+              <View key={e.key} style={styles.ledgerRow}>
+                <View style={{ flex: 2 }}>
+                  <Text style={{ color: theme.colors.text, fontSize: 13 }}>{e.label}</Text>
+                  <Text style={{ color: theme.colors.muted, fontSize: 11 }}>{new Date(e.at).toLocaleDateString()}</Text>
+                </View>
+                <Text style={[styles.ledgerCell, styles.ledgerNum]}>{e.debit ? formatCurrency(e.debit) : ""}</Text>
+                <Text style={[styles.ledgerCell, styles.ledgerNum, { color: theme.colors.success }]}>{e.credit ? formatCurrency(e.credit) : ""}</Text>
+                <Text style={[styles.ledgerCell, styles.ledgerNum, { fontWeight: "600", color: e.balance > 0 ? theme.colors.warning : theme.colors.text }]}>
+                  {formatCurrency(e.balance)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ))}
+      {view === "orders" && <Text style={styles.historyTitle}>Order History</Text>}
+      {view !== "orders" ? null : orders.length === 0 ? (
         <Text style={styles.empty}>No orders yet.</Text>
       ) : (
         orders.map((o) => {
@@ -368,6 +456,11 @@ export default function CustomerProfile() {
 }
 
 const styles = StyleSheet.create({
+  ledger: { backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, marginTop: theme.spacing.sm, overflow: "hidden" },
+  ledgerHead: { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: theme.colors.background },
+  ledgerRow: { flexDirection: "row", gap: 8, alignItems: "center", paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: theme.colors.raised },
+  ledgerCell: { flex: 1, fontSize: 12, color: theme.colors.muted },
+  ledgerNum: { textAlign: "right", fontVariant: ["tabular-nums"], color: theme.colors.text },
   container: { padding: theme.spacing.lg, backgroundColor: theme.colors.background },
   centered: {
     flex: 1,

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View, Pressable, StyleSheet, ScrollView } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
 import { useRouter } from "expo-router";
+import { Linking } from "react-native";
 import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
@@ -10,8 +11,15 @@ import { can, GranularPermissions } from "../../../../src/lib/permissions";
 import { PermissionsGrid } from "../../../../src/components/permissions-grid";
 import { Button } from "../../../../src/components/button";
 
-const ROLE_PRESETS: { label: string; permissions: GranularPermissions }[] = [
-  { label: "Cashier", permissions: { orders: { view: true, add: true }, customers: { view: true, add: true } } },
+export const ROLE_PRESETS: { label: string; permissions: GranularPermissions }[] = [
+  {
+    label: "Cashier",
+    permissions: {
+      orders: { view: true, add: true },
+      customers: { view: true, add: true },
+      sales: { receive_payments: true },
+    },
+  },
   {
     label: "Manager",
     permissions: {
@@ -23,7 +31,7 @@ const ROLE_PRESETS: { label: string; permissions: GranularPermissions }[] = [
       expenses: { view: true, add: true, edit: true },
       reports: { view: true },
       returns: { view: true, add: true },
-      sales: { price: true, discount_flat: true, discount_percent: true },
+      sales: { price: true, discount_flat: true, discount_percent: true, receive_payments: true, view_costs: true },
     },
   },
 ];
@@ -65,8 +73,24 @@ export default function InviteTeamMember() {
       }
       return;
     }
-    showAlert("Invited", `An invitation was created for ${email.trim()}. They'll join automatically when they sign up with this email.`);
-    router.back();
+    const address = email.trim().toLowerCase();
+    const link = `https://ezbz-ruby.vercel.app/signup?email=${encodeURIComponent(address)}`;
+    showAlert(
+      "Invited",
+      `An invitation was created for ${address}. Send them the signup link on WhatsApp so they can join.`,
+      [
+        {
+          text: "Send on WhatsApp",
+          onPress: () => {
+            Linking.openURL(
+              `https://wa.me/?text=${encodeURIComponent(`Assalam o Alaikum! ${business.name} pe EZBZ join karein: ${link} (isi email se signup karein: ${address})`)}`,
+            );
+            router.back();
+          },
+        },
+        { text: "Done", onPress: () => router.back() },
+      ],
+    );
   }
 
   if (!can(myPermissions, "team", "add")) {

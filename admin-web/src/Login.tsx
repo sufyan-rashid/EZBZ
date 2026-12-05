@@ -21,7 +21,7 @@ export function Login() {
   return (
     <div className="center">
       <form className="card narrow" onSubmit={onSubmit}>
-        <div className="brand">EZBZ <span>Admin</span></div>
+        <div className="brand"><img src="/favicon.svg" alt="" className="brand-icon" />EZBZ <span>Admin</span></div>
         <p className="muted">Sign in with your platform admin account.</p>
         <label>
           Email

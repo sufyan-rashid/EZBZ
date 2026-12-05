@@ -83,6 +83,9 @@ export type SalesRules = {
   return_no_receipt: boolean;
   return_no_receipt_max: number | null;
   return_no_receipt_percent: number | null;
+  receive_payments: boolean;
+  view_costs: boolean;
+  cancel_today_only: boolean;
 };
 
 export const NO_SALES_LIMITS: SalesRules = {
@@ -94,6 +97,9 @@ export const NO_SALES_LIMITS: SalesRules = {
   return_no_receipt: true,
   return_no_receipt_max: null,
   return_no_receipt_percent: null,
+  receive_payments: true,
+  view_costs: true,
+  cancel_today_only: false,
 };
 
 function limit(value: unknown): number | null {
@@ -113,5 +119,9 @@ export function getSalesRules(permissions: GranularPermissions | undefined | nul
     return_no_receipt: sales.return_no_receipt === true,
     return_no_receipt_max: limit(sales.return_no_receipt_max),
     return_no_receipt_percent: limit(sales.return_no_receipt_percent),
+    // Taking udhaar payments used to come with "Orders → Edit".
+    receive_payments: sales.receive_payments === true || permissions?.orders?.edit === true,
+    view_costs: sales.view_costs === true,
+    cancel_today_only: sales.cancel_today_only === true,
   };
 }

@@ -78,6 +78,9 @@ function SalesRulesEditor({ permissions, onChange }: Props) {
     set(key, text.trim() === "" || !Number.isFinite(n) ? null : Math.max(0, n));
   }
   const rows: { key: string; label: string; limits: { key: string; label: string }[] }[] = [
+    { key: "receive_payments", label: "Can receive udhaar payments", limits: [] },
+    { key: "view_costs", label: "Can see cost prices and profit", limits: [] },
+    { key: "cancel_today_only", label: "Can cancel only today's orders (needs Orders → Del)", limits: [] },
     { key: "price", label: "Can change an item's price", limits: [] },
     { key: "discount_flat", label: "Can give a discount in rupees", limits: [{ key: "discount_flat_max", label: "Max Rs." }] },
     { key: "discount_percent", label: "Can give a percentage discount", limits: [{ key: "discount_percent_max", label: "Max %" }] },
@@ -92,7 +95,7 @@ function SalesRulesEditor({ permissions, onChange }: Props) {
   ];
   return (
     <View style={styles.salesBox}>
-      <Text style={styles.salesTitle}>Sales and returns</Text>
+      <Text style={styles.salesTitle}>Sales, money and returns</Text>
       {rows.map((r) => {
         const checked = sales[r.key] === true;
         return (

@@ -17,10 +17,15 @@ const CATEGORIES = [
   "Marketing",
   "Transportation",
   "Packaging",
-  "Inventory Purchase",
   "Software",
   "Other",
 ];
+// A date as YYYY-MM-DD in local time, `offset` days from today.
+function dayISO(offset: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 const CATEGORY_OPTIONS = CATEGORIES.map((c) => ({ label: c, value: c }));
 
 export default function EditExpense() {
@@ -34,6 +39,7 @@ export default function EditExpense() {
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [repeatMonthly, setRepeatMonthly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -51,6 +57,7 @@ export default function EditExpense() {
           setAmount(String(data.amount));
           setDate(data.date);
           setNotes(data.notes ?? "");
+      setRepeatMonthly(!!(data as any).repeat_monthly);
         }
         setLoadingData(false);
       });
@@ -71,6 +78,7 @@ export default function EditExpense() {
         amount: amountNum,
         date,
         notes: notes.trim() || null,
+        repeat_monthly: repeatMonthly,
       })
       .eq("id", id);
     setLoading(false);
@@ -119,7 +127,30 @@ export default function EditExpense() {
         onChangeText={setAmount}
         editable={canEdit}
       />
-      <TextInput style={styles.input} placeholder="Date (YYYY-MM-DD)" value={date} onChangeText={setDate} editable={canEdit} />
+      <Text style={styles.label}>Repeat every month</Text>
+      <SegmentedControl
+        options={[
+          { label: "No", value: "no" },
+          { label: "Yes (rent, salary, bills)", value: "yes" },
+        ]}
+        value={repeatMonthly ? "yes" : "no"}
+        onChange={(v) => setRepeatMonthly(v === "yes")}
+      />
+      <Text style={styles.label}>Date</Text>
+      <SegmentedControl
+        options={[
+          { label: "Today", value: dayISO(0) },
+          { label: "Yesterday", value: dayISO(-1) },
+          { label: "Other date", value: "other" },
+        ]}
+        value={date === dayISO(0) || date === dayISO(-1) ? date : "other"}
+        onChange={(v) => {
+          if (v !== "other") setDate(v);
+        }}
+      />
+      {date !== dayISO(0) && date !== dayISO(-1) && (
+        <TextInput style={styles.input} placeholder="Date (YYYY-MM-DD)" value={date} onChangeText={setDate} />
+      )}
       <TextInput
         style={[styles.input, { height: 70 }]}
         placeholder="Notes (optional)"

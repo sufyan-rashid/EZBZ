@@ -10,6 +10,7 @@ import { theme } from "../../src/lib/theme";
 import { PasswordInput } from "../../src/components/password-input";
 import { authRedirectUrl, parseHashParams } from "../../src/lib/authRedirect";
 import { LanguagePicker } from "../../src/components/language-picker";
+import { BrandLogo } from "../../src/components/brand-logo";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -102,6 +103,9 @@ export default function Login() {
     <View style={styles.container}>
       <View style={styles.languageRow}>
         <LanguagePicker compact />
+      </View>
+      <View style={{ alignItems: "flex-start", marginBottom: 16 }}>
+        <BrandLogo size={64} />
       </View>
       <Text style={styles.title}>Welcome to EZBZ</Text>
       {notice && (

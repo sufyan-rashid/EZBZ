@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { View, StyleSheet, ScrollView } from "react-native";
+import { View, StyleSheet, ScrollView, Pressable } from "react-native";
 import { Text, TextInput } from "../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
 import { useRouter } from "expo-router";
@@ -28,6 +28,7 @@ export default function NewProduct() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [name, setName] = useState("");
   const [sku, setSku] = useState("");
+  const [showMore, setShowMore] = useState(false);
   const [categoryId, setCategoryId] = useState<string>("");
   const [unitType, setUnitType] = useState<UnitType>("each");
   const [weightUnit, setWeightUnit] = useState<(typeof WEIGHT_UNIT_OPTIONS)[number]>("kg");
@@ -143,22 +144,26 @@ export default function NewProduct() {
         value={name}
         onChangeText={setName}
       />
-      <TextInput
-        style={styles.input}
-        placeholder="SKU (optional)"
-        value={sku}
-        onChangeText={setSku}
-      />
+      {showMore && (
+        <>
+          <TextInput
+            style={styles.input}
+            placeholder="SKU (optional)"
+            value={sku}
+            onChangeText={setSku}
+          />
 
-      <Text style={styles.label}>Category</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker selectedValue={categoryId} onValueChange={(value) => setCategoryId(value)}>
-          <Picker.Item label="No category" value="" />
-          {categories.map((c) => (
-            <Picker.Item key={c.id} label={c.name} value={c.id} />
-          ))}
-        </Picker>
-      </View>
+          <Text style={styles.label}>Category</Text>
+          <View style={styles.pickerWrapper}>
+            <Picker selectedValue={categoryId} onValueChange={(value) => setCategoryId(value)}>
+              <Picker.Item label="No category" value="" />
+              {categories.map((c) => (
+                <Picker.Item key={c.id} label={c.name} value={c.id} />
+              ))}
+            </Picker>
+          </View>
+        </>
+      )}
 
       <Text style={styles.label}>Sold By</Text>
       <SegmentedControl options={UNIT_TYPE_OPTIONS} value={unitType} onChange={setUnitType} />
@@ -253,20 +258,28 @@ export default function NewProduct() {
         Only for stock you already have. When a supplier delivers, use More → Purchases → + Purchase instead, so the
         stock isn&apos;t counted twice.
       </Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Low Stock Alert Threshold"
-        keyboardType="decimal-pad"
-        value={lowStockThreshold}
-        onChangeText={setLowStockThreshold}
-      />
-      <TextInput
-        style={[styles.input, { height: 80 }]}
-        placeholder="Description (optional)"
-        multiline
-        value={description}
-        onChangeText={setDescription}
-      />
+      {showMore ? (
+        <>
+          <TextInput
+            style={styles.input}
+            placeholder="Low Stock Alert Threshold"
+            keyboardType="decimal-pad"
+            value={lowStockThreshold}
+            onChangeText={setLowStockThreshold}
+          />
+          <TextInput
+            style={[styles.input, { height: 80 }]}
+            placeholder="Description (optional)"
+            multiline
+            value={description}
+            onChangeText={setDescription}
+          />
+        </>
+      ) : (
+        <Pressable onPress={() => setShowMore(true)} style={{ marginBottom: theme.spacing.md }}>
+          <Text style={{ color: theme.colors.primary, fontWeight: "500" }}>+ More details (SKU, category, low stock alert, description)</Text>
+        </Pressable>
+      )}
 
       <Button
         title={!isConnected ? "No Internet — Can't Save" : loading ? "Saving..." : "Save Product"}

@@ -92,6 +92,10 @@ export default function SubscriptionExpired() {
         />
       )}
 
+      <Pressable style={styles.logoutButton} onPress={() => router.push("/(app)/more/data")}>
+        <Text style={styles.switchText}>Download my data (Excel)</Text>
+      </Pressable>
+
       {memberships.length > 1 && (
         <Pressable
           style={styles.logoutButton}

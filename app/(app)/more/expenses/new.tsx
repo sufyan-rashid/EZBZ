@@ -18,10 +18,15 @@ const CATEGORIES = [
   "Marketing",
   "Transportation",
   "Packaging",
-  "Inventory Purchase",
   "Software",
   "Other",
 ];
+// A date as YYYY-MM-DD in local time, `offset` days from today.
+function dayISO(offset: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 const CATEGORY_OPTIONS = CATEGORIES.map((c) => ({ label: c, value: c }));
 
 function todayLocalISO() {
@@ -38,6 +43,7 @@ export default function NewExpense() {
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayLocalISO());
   const [notes, setNotes] = useState("");
+  const [repeatMonthly, setRepeatMonthly] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function handleSave() {
@@ -61,6 +67,7 @@ export default function NewExpense() {
       amount: amountNum,
       date,
       notes: notes.trim() || null,
+      repeat_monthly: repeatMonthly,
     });
     setLoading(false);
     if (error) {
@@ -94,7 +101,30 @@ export default function NewExpense() {
         value={amount}
         onChangeText={setAmount}
       />
-      <TextInput style={styles.input} placeholder="Date (YYYY-MM-DD)" value={date} onChangeText={setDate} />
+      <Text style={styles.label}>Repeat every month</Text>
+      <SegmentedControl
+        options={[
+          { label: "No", value: "no" },
+          { label: "Yes (rent, salary, bills)", value: "yes" },
+        ]}
+        value={repeatMonthly ? "yes" : "no"}
+        onChange={(v) => setRepeatMonthly(v === "yes")}
+      />
+      <Text style={styles.label}>Date</Text>
+      <SegmentedControl
+        options={[
+          { label: "Today", value: dayISO(0) },
+          { label: "Yesterday", value: dayISO(-1) },
+          { label: "Other date", value: "other" },
+        ]}
+        value={date === dayISO(0) || date === dayISO(-1) ? date : "other"}
+        onChange={(v) => {
+          if (v !== "other") setDate(v);
+        }}
+      />
+      {date !== dayISO(0) && date !== dayISO(-1) && (
+        <TextInput style={styles.input} placeholder="Date (YYYY-MM-DD)" value={date} onChangeText={setDate} />
+      )}
       <TextInput
         style={[styles.input, { height: 70 }]}
         placeholder="Notes (optional)"

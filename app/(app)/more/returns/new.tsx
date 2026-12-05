@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { View, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
@@ -106,6 +106,33 @@ export default function NewReturn() {
       setProducts((data as Product[] | null) ?? []);
     });
   }, [business?.id]);
+
+  // Opened from an order's "Return items": its customer and what is still
+  // returnable are filled in, so only the quantities need checking.
+  const { order: fromOrder } = useLocalSearchParams<{ order?: string }>();
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (!fromOrder || prefilled.current || products.length === 0) return;
+    prefilled.current = true;
+    supabase
+      .from("orders")
+      .select("customer_id, order_items(product_id, quantity, returned_quantity)")
+      .eq("id", fromOrder)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data) return;
+        if (data.customer_id) setCustomerId(data.customer_id);
+        const lines: CartItem[] = [];
+        for (const it of (data.order_items as { product_id: string; quantity: number; returned_quantity: number }[]) ?? []) {
+          const left = Number(it.quantity) - Number(it.returned_quantity ?? 0);
+          const p = products.find((x) => x.id === it.product_id);
+          if (left > 0 && p) {
+            lines.push({ product_id: p.id, name: p.name, quantity: left, unit_type: p.unit_type, unit: p.unit, pack_size: p.pack_size, pack_price: p.pack_price });
+          }
+        }
+        setCart(lines);
+      });
+  }, [fromOrder, products]);
 
   const filteredProducts = products.filter((p) =>
     p.name.toLowerCase().includes(search.toLowerCase()),

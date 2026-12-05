@@ -13,6 +13,7 @@ import { useAuth } from "./useAuth";
 import NetInfo from "@react-native-community/netinfo";
 import { cachedRead } from "../lib/offlineCache";
 import { fullAccessPermissions, GranularPermissions } from "../lib/permissions";
+import { setReceiptSettings } from "../lib/invoice";
 
 const ACTIVE_BUSINESS_KEY = "ezbz_active_business_id";
 
@@ -24,6 +25,9 @@ type Business = {
   address: string | null;
   currency: string;
   logo_url: string | null;
+  receipt_footer?: string | null;
+  receipt_show_logo?: boolean | null;
+  receipt_width?: number | null;
 };
 export type Permissions = GranularPermissions;
 export type Membership = {
@@ -85,7 +89,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
       supabase
         .from("business_members")
         .select(
-          "id, role, permissions, created_at, business:businesses(id, name, category, phone, address, currency, logo_url)",
+          "id, role, permissions, created_at, business:businesses(id, name, category, phone, address, currency, logo_url, receipt_footer, receipt_show_logo, receipt_width)",
         )
         .eq("user_id", session.user.id)
         .order("created_at"),
@@ -151,6 +155,11 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     () => memberships.find((m) => m.business.id === activeBusinessId) ?? null,
     [memberships, activeBusinessId],
   );
+
+  useEffect(() => {
+    const b = active?.business;
+    setReceiptSettings({ footer: b?.receipt_footer ?? null, showLogo: b?.receipt_show_logo ?? true, width: b?.receipt_width ?? 80 });
+  }, [active?.business]);
 
   return (
     <BusinessContext.Provider
