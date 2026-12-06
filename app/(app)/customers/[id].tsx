@@ -21,6 +21,7 @@ type Order = {
   id: string;
   order_number: string;
   status: string;
+  kind?: string;
   total: number;
   amount_paid: number;
   credited_amount: number;
@@ -57,6 +58,12 @@ export default function CustomerProfile() {
   const [paymentAmount, setPaymentAmount] = useState("");
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [sharingStatement, setSharingStatement] = useState(false);
+  // Money paid ahead that has not yet paid for any udhaar.
+  const [unapplied, setUnapplied] = useState(0);
+  const [oldUdhaar, setOldUdhaar] = useState("");
+  const [showOld, setShowOld] = useState(false);
+  const [payMethod, setPayMethod] = useState<"cash" | "online" | "bank">("cash");
+  const [editing, setEditing] = useState(false);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
@@ -71,7 +78,7 @@ export default function CustomerProfile() {
     }
     const { data: orderData, error: ordersError } = await supabase
       .from("orders")
-      .select("id, order_number, status, total, amount_paid, credited_amount, created_at")
+      .select("id, order_number, status, kind, total, amount_paid, credited_amount, created_at")
       .eq("customer_id", id)
       .order("created_at", { ascending: false });
     if (ordersError) console.log("Error fetching customer orders:", ordersError.message);
@@ -85,12 +92,27 @@ export default function CustomerProfile() {
 
     const live = (orderData ?? []).filter((o: any) => o.status === "completed");
     const liveIds = new Set(live.map((o: any) => o.id));
-    const [{ data: pays }, { data: credits }] = await Promise.all([
+    const [{ data: pays }, { data: credits }, { data: advances }] = await Promise.all([
       supabase.from("order_payments").select("id, order_id, amount, payment_method, received_at").eq("customer_id", id),
       supabase.from("returns").select("id, return_number, credit_applied, created_at").eq("customer_id", id),
+      supabase.from("customer_payments").select("id, amount, applied, payment_method, created_at").eq("customer_id", id),
     ]);
+    setUnapplied(((advances as any[]) ?? []).reduce((s, a) => s + Number(a.amount) - Number(a.applied ?? 0), 0));
     const rows = [
-      ...live.map((o: any) => ({ key: "o" + o.id, at: o.created_at, label: `Sale ${o.order_number}`, debit: Number(o.total), credit: 0 })),
+      ...live.map((o: any) => ({
+        key: "o" + o.id,
+        at: o.created_at,
+        label: o.kind === "opening_balance" ? "Old udhaar" : `Sale ${o.order_number}`,
+        debit: Number(o.total),
+        credit: 0,
+      })),
+      ...((advances as any[]) ?? []).map((a) => ({
+        key: "a" + a.id,
+        at: a.created_at,
+        label: `Advance (${a.payment_method ?? "cash"})`,
+        debit: 0,
+        credit: Number(a.amount),
+      })),
       ...((pays as any[]) ?? [])
         .filter((x) => liveIds.has(x.order_id))
         .map((x) => ({ key: "p" + x.id, at: x.received_at, label: `Payment (${x.payment_method ?? "cash"})`, debit: 0, credit: Number(x.amount) })),
@@ -114,9 +136,13 @@ export default function CustomerProfile() {
   );
 
   const activeOrders = orders.filter((o) => o.status !== "cancelled");
-  const totalOrders = activeOrders.length;
-  const totalSpent = Math.max(0, activeOrders.reduce((sum, o) => sum + Number(o.total), 0) - returnedTotal);
-  const totalDue = activeOrders.reduce((sum, o) => sum + orderDue(o), 0);
+  const sales = activeOrders.filter((o) => o.kind !== "opening_balance");
+  const totalOrders = sales.length;
+  const totalSpent = Math.max(0, sales.reduce((sum, o) => sum + Number(o.total), 0) - returnedTotal);
+  const ordersDue = activeOrders.reduce((sum, o) => sum + orderDue(o), 0);
+  const totalDue = Math.max(0, ordersDue - unapplied);
+  const advance = Math.max(0, unapplied - ordersDue);
+  const canReceive = getSalesRules(permissions, role === "Owner").receive_payments;
   const lastOrder = orders[0]?.created_at;
 
   async function handleRecordPayment() {
@@ -127,22 +153,32 @@ export default function CustomerProfile() {
     }
     if (!business || !session) return;
 
-    if (!isConnected) {
-      const alreadyQueued = await getQueuedPaymentTotalForCustomer(business.id, session.user.id, id);
-      if (exceedsAmount(amount + alreadyQueued, totalDue)) {
+    // More than the udhaar is kept as advance for their next purchase.
+    const alreadyQueued = isConnected ? 0 : await getQueuedPaymentTotalForCustomer(business.id, session.user.id, id);
+    if (exceedsAmount(amount + alreadyQueued, totalDue)) {
+      const extra = amount + alreadyQueued - totalDue;
+      const ok = await new Promise<boolean>((resolve) =>
         showAlert(
-          "Too much",
-          `This customer only owes ${formatCurrency(totalDue)} in total${
-            alreadyQueued > 0 ? ` (${formatCurrency(alreadyQueued)} already queued offline)` : ""
-          }.`,
-        );
-        return;
-      }
+          "Keep as advance?",
+          totalDue > 0
+            ? `Udhaar is ${formatCurrency(totalDue)}. The extra ${formatCurrency(extra)} will be kept as advance and used for their next udhaar.`
+            : `This customer has no udhaar. ${formatCurrency(extra)} will be kept as advance and used for their next udhaar.`,
+          [
+            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+            { text: "Keep as advance", onPress: () => resolve(true) },
+          ],
+        ),
+      );
+      if (!ok) return;
+    }
+
+    if (!isConnected) {
       setRecordingPayment(true);
       await addPendingCustomerPayment(business.id, session.user.id, {
         customerId: id,
         customerName: name,
         amount,
+        method: payMethod,
       });
       await refreshOfflineSync();
       setRecordingPayment(false);
@@ -154,14 +190,11 @@ export default function CustomerProfile() {
       return;
     }
 
-    if (exceedsAmount(amount, totalDue)) {
-      showAlert("Too much", `This customer only owes ${formatCurrency(totalDue)} in total.`);
-      return;
-    }
     setRecordingPayment(true);
     const { error } = await supabase.rpc("record_customer_payment", {
       p_customer_id: id,
       p_amount: amount,
+      p_payment_method: payMethod,
     });
     setRecordingPayment(false);
     if (error) {
@@ -171,19 +204,42 @@ export default function CustomerProfile() {
     setPaymentAmount("");
     load();
     const left = Math.max(0, totalDue - amount);
-    showAlert("Payment saved", `${formatCurrency(amount)} received. Udhaar left: ${formatCurrency(left)}.`, [
+    const extra = Math.max(0, amount - totalDue) + advance;
+    showAlert(
+      "Payment saved",
+      extra > 0
+        ? `${formatCurrency(amount)} received. Advance with you: ${formatCurrency(extra)}.`
+        : `${formatCurrency(amount)} received. Udhaar left: ${formatCurrency(left)}.`,
+      [
       {
         text: "Send receipt on WhatsApp",
         onPress: () => {
           if (!phone.trim()) return showAlert("No phone number", "Add a phone number for this customer first.");
           openWhatsApp(
             phone.trim(),
-            `Assalam o Alaikum ${name}! ${business?.name ?? ""} ko aap ki taraf se ${formatCurrency(amount)} mil gaye. Ab aap ke khate mein ${formatCurrency(left)} baqi hain. Shukriya!`,
+            extra > 0
+              ? `Assalam o Alaikum ${name}! ${business?.name ?? ""} ko aap ki taraf se ${formatCurrency(amount)} mil gaye. Aap ka ${formatCurrency(extra)} advance jama hai. Shukriya!`
+              : `Assalam o Alaikum ${name}! ${business?.name ?? ""} ko aap ki taraf se ${formatCurrency(amount)} mil gaye. Ab aap ke khate mein ${formatCurrency(left)} baqi hain. Shukriya!`,
           );
         },
       },
       { text: "OK" },
-    ]);
+      ],
+    );
+  }
+
+  // Udhaar this customer already owed before the shop started using the app.
+  async function handleAddOldUdhaar() {
+    const amount = parseFloat(oldUdhaar);
+    if (!(amount > 0)) return showAlert("Invalid amount", "Enter an amount more than 0.");
+    if (!isConnected) return showAlert("No internet", "Connect to the internet to add old udhaar.");
+    setRecordingPayment(true);
+    const { error } = await supabase.rpc("add_customer_opening_balance", { p_customer_id: id, p_amount: amount });
+    setRecordingPayment(false);
+    if (error) return showAlert("Error", error.message);
+    setOldUdhaar("");
+    setShowOld(false);
+    load();
   }
 
   function handleRemindWhatsApp() {
@@ -234,7 +290,7 @@ export default function CustomerProfile() {
       showAlert("Error", error.message);
       return;
     }
-    router.back();
+    setEditing(false);
   }
 
   function handleDelete() {
@@ -266,126 +322,136 @@ export default function CustomerProfile() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.statsRow}>
-        <View style={styles.statBox}>
-          <Text style={styles.statValue}>{totalOrders}</Text>
-          <Text style={styles.statLabel}>Orders</Text>
-        </View>
-        <View style={styles.statBox}>
-          <Text style={styles.statValue}>{formatCurrency(totalSpent)}</Text>
-          <Text style={styles.statLabel}>Total Spent</Text>
-        </View>
-        <View style={styles.statBox}>
-          <Text style={[styles.statValue, totalDue > 0 && { color: theme.colors.warning }]}>
-            {formatCurrency(totalDue)}
-          </Text>
-          <Text style={styles.statLabel}>Outstanding</Text>
-        </View>
-        <View style={styles.statBox}>
-          <Text style={styles.statValue}>
-            {lastOrder ? new Date(lastOrder).toLocaleDateString() : "—"}
-          </Text>
-          <Text style={styles.statLabel}>Last Order</Text>
-        </View>
+      {/* The one number that matters, and what to do about it. */}
+      <View style={styles.balanceCard}>
+        <Text style={styles.balanceName}>{name}</Text>
+        {phone ? <Text style={styles.balanceSub}>{phone}</Text> : null}
+        <Text style={[styles.balanceLabel, { marginTop: theme.spacing.md }]}>
+          {totalDue > 0 ? "Udhaar (they owe you)" : advance > 0 ? "Advance (you owe them)" : "Khata"}
+        </Text>
+        <Text
+          style={[
+            styles.balanceAmount,
+            totalDue > 0 && { color: theme.colors.warning },
+            advance > 0 && { color: theme.colors.success },
+          ]}
+        >
+          {totalDue > 0 ? formatCurrency(totalDue) : advance > 0 ? formatCurrency(advance) : "Settled"}
+        </Text>
+        <Text style={styles.balanceSub}>
+          {`${totalOrders} sales · ${formatCurrency(totalSpent)}${lastOrder ? ` · last ${new Date(lastOrder).toLocaleDateString()}` : ""}`}
+        </Text>
       </View>
 
-      <Button
-        title="Generate A4 Statement"
-        variant="outline"
-        loading={sharingStatement}
-        onPress={() => handleShareStatement("a4")}
-        style={{ marginBottom: theme.spacing.sm }}
-      />
-
-      <Button
-        title="Generate Thermal Statement"
-        variant="outline"
-        loading={sharingStatement}
-        onPress={() => handleShareStatement("thermal")}
-        style={{ marginBottom: theme.spacing.lg }}
-      />
-
-      <TextInput style={styles.input} placeholder="Name *" value={name} onChangeText={setName} editable={canEdit} />
-      <TextInput
-        style={styles.input}
-        placeholder="Phone"
-        keyboardType="phone-pad"
-        value={phone}
-        onChangeText={setPhone}
-        editable={canEdit}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        autoCapitalize="none"
-        keyboardType="email-address"
-        value={email}
-        onChangeText={setEmail}
-        editable={canEdit}
-      />
-      <TextInput style={styles.input} placeholder="Address" value={address} onChangeText={setAddress} editable={canEdit} />
-      <TextInput
-        style={[styles.input, { height: 80 }]}
-        placeholder="Notes"
-        multiline
-        value={notes}
-        onChangeText={setNotes}
-        editable={canEdit}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Udhaar limit (Rs., optional)"
-        keyboardType="decimal-pad"
-        value={creditLimit}
-        onChangeText={setCreditLimit}
-        editable={canEdit}
-      />
-
-      {canEdit && (
-        <Button
-          title={loading ? "Saving..." : "Save Changes"}
-          onPress={handleSave}
-          loading={loading}
-          style={{ marginTop: theme.spacing.sm }}
-        />
-      )}
-      {canDelete && (
-        <Pressable style={styles.deleteButton} onPress={handleDelete}>
-          <Text style={styles.deleteButtonText}>Delete Customer</Text>
-        </Pressable>
-      )}
-
-      {totalDue > 0 && (
+      {canReceive && (
         <View style={styles.paymentSection}>
-          <Button
-            title="Remind on WhatsApp"
-            onPress={handleRemindWhatsApp}
-            style={{ backgroundColor: "#25D366", marginBottom: theme.spacing.md }}
-          />
-          {getSalesRules(permissions, role === "Owner").receive_payments && (
-          <>
-          <Text style={styles.historyTitle}>Record Payment</Text>
-          <Text style={styles.paymentHint}>
-            {isConnected
-              ? "Applies to their oldest unpaid orders first."
-              : "You're offline — this will be saved on this device and applied once it syncs."}
-          </Text>
+          <Text style={styles.historyTitle}>Money received</Text>
           <View style={styles.paymentRow}>
             <TextInput
-              style={[styles.input, { flex: 1, marginRight: theme.spacing.sm, marginBottom: 0 }]}
-              placeholder={`Up to ${formatCurrency(totalDue)}`}
+              style={[styles.input, { flex: 1, minWidth: 0, marginRight: theme.spacing.sm, marginBottom: 0, fontSize: 18 }]}
+              placeholder="Amount (Rs.)"
               keyboardType="decimal-pad"
               value={paymentAmount}
               onChangeText={setPaymentAmount}
             />
             <Button
-              title={recordingPayment ? "Saving..." : isConnected ? "Add" : "Add (Offline)"}
-              size="sm"
+              title={recordingPayment ? "Saving..." : isConnected ? "Save" : "Save (offline)"}
               loading={recordingPayment}
               onPress={handleRecordPayment}
             />
           </View>
-          </>
+          <SegmentedControl
+            options={[
+              { label: "Cash", value: "cash" },
+              { label: "JazzCash / Easypaisa", value: "online" },
+              { label: "Bank", value: "bank" },
+            ]}
+            value={payMethod}
+            onChange={setPayMethod}
+          />
+          <Text style={styles.paymentHint}>
+            {isConnected
+              ? "Oldest udhaar is paid first. Anything extra stays in their khata as advance."
+              : "You're offline — this will be saved on this device and applied once it syncs."}
+          </Text>
+        </View>
+      )}
+
+      <View style={styles.actionsRow}>
+        {totalDue > 0 && (
+          <Button title="Remind on WhatsApp" size="sm" onPress={handleRemindWhatsApp} style={{ backgroundColor: "#25D366" }} />
+        )}
+        <Button
+          title="Send statement"
+          size="sm"
+          variant="outline"
+          loading={sharingStatement}
+          onPress={() =>
+            showAlert("Send statement", "Which size?", [
+              { text: "Small (thermal)", onPress: () => handleShareStatement("thermal") },
+              { text: "Full page (A4)", onPress: () => handleShareStatement("a4") },
+              { text: "Cancel", style: "cancel" },
+            ])
+          }
+        />
+        {(canEdit || canDelete) && (
+          <Button title={editing ? "Close" : "Edit details"} size="sm" variant="ghost" onPress={() => setEditing((v) => !v)} />
+        )}
+      </View>
+
+      {editing && (
+        <View style={styles.editCard}>
+          <TextInput style={styles.input} placeholder="Name *" value={name} onChangeText={setName} editable={canEdit} />
+          <TextInput
+            style={styles.input}
+            placeholder="Phone"
+            keyboardType="phone-pad"
+            value={phone}
+            onChangeText={setPhone}
+            editable={canEdit}
+          />
+          <TextInput style={styles.input} placeholder="Address" value={address} onChangeText={setAddress} editable={canEdit} />
+          <TextInput
+            style={[styles.input, { height: 70 }]}
+            placeholder="Notes"
+            multiline
+            value={notes}
+            onChangeText={setNotes}
+            editable={canEdit}
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="Udhaar limit (Rs., optional)"
+            keyboardType="decimal-pad"
+            value={creditLimit}
+            onChangeText={setCreditLimit}
+            editable={canEdit}
+          />
+          {canEdit && <Button title={loading ? "Saving..." : "Save Changes"} onPress={handleSave} loading={loading} />}
+          {canEdit &&
+            (showOld ? (
+              <View style={{ marginTop: theme.spacing.md }}>
+                <Text style={styles.paymentHint}>Udhaar this customer owed before you started using the app.</Text>
+                <View style={styles.paymentRow}>
+                  <TextInput
+                    style={[styles.input, { flex: 1, minWidth: 0, marginRight: theme.spacing.sm, marginBottom: 0 }]}
+                    placeholder="Old udhaar (Rs.)"
+                    keyboardType="decimal-pad"
+                    value={oldUdhaar}
+                    onChangeText={setOldUdhaar}
+                  />
+                  <Button title="Add" size="sm" loading={recordingPayment} onPress={handleAddOldUdhaar} />
+                </View>
+              </View>
+            ) : (
+              <Pressable onPress={() => setShowOld(true)} style={{ marginTop: theme.spacing.md }} hitSlop={6}>
+                <Text style={{ color: theme.colors.primary, fontWeight: "600" }}>+ Add old udhaar</Text>
+              </Pressable>
+            ))}
+          {canDelete && (
+            <Pressable style={styles.deleteButton} onPress={handleDelete}>
+              <Text style={styles.deleteButtonText}>Delete Customer</Text>
+            </Pressable>
           )}
         </View>
       )}
@@ -438,7 +504,7 @@ export default function CustomerProfile() {
               style={styles.orderRow}
               onPress={() => router.push(`/(app)/orders/${o.id}`, { withAnchor: true })}
             >
-              <Text style={styles.orderText}>{o.order_number}</Text>
+              <Text style={styles.orderText}>{o.kind === "opening_balance" ? "Old udhaar" : o.order_number}</Text>
               <View style={{ alignItems: "flex-end" }}>
                 <Text style={styles.orderAmount}>{formatCurrency(o.total)}</Text>
                 {o.status === "cancelled" ? (
@@ -456,6 +522,13 @@ export default function CustomerProfile() {
 }
 
 const styles = StyleSheet.create({
+  balanceCard: { backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 14, padding: theme.spacing.lg, alignItems: "center" },
+  balanceName: { fontSize: 20, fontWeight: "700", color: theme.colors.text },
+  balanceLabel: { color: theme.colors.muted, fontSize: 13 },
+  balanceAmount: { fontSize: 30, fontWeight: "800", color: theme.colors.text, marginVertical: 2 },
+  balanceSub: { color: theme.colors.muted, fontSize: 13, textAlign: "center" },
+  actionsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: theme.spacing.md },
+  editCard: { marginTop: theme.spacing.md, padding: theme.spacing.md, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, backgroundColor: theme.colors.surface },
   ledger: { backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, marginTop: theme.spacing.sm, overflow: "hidden" },
   ledgerHead: { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: theme.colors.background },
   ledgerRow: { flexDirection: "row", gap: 8, alignItems: "center", paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: theme.colors.raised },

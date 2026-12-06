@@ -16,6 +16,7 @@ type StaffSales = { name: string; orderCount: number; total: number };
 type PurchaseReport = {
   purchases: number;
   supplier_payments: number;
+  supplier_refunds?: number;
   returned_to_suppliers: number;
   owed_to_suppliers: number | null;
 };
@@ -38,6 +39,7 @@ type ReportData = {
   top_products: { name: string; quantity_sold: number; revenue: number }[];
   expense_categories: { category: string; total: number }[];
   payment_breakdown: Record<string, number>;
+  products_missing_cost?: number;
 };
 
 type RangeOption = "today" | "7days" | "30days" | "custom";
@@ -251,6 +253,9 @@ export default function Reports() {
               <View style={styles.card}>
                 <Row label="Stock bought" value={formatCurrency(purchases.purchases)} />
                 <Row label="Paid to suppliers later" value={formatCurrency(purchases.supplier_payments)} />
+                {Number(purchases.supplier_refunds ?? 0) > 0 && (
+                  <Row label="Money back from suppliers" value={formatCurrency(purchases.supplier_refunds ?? 0)} />
+                )}
                 {Number(purchases.returned_to_suppliers) > 0 && (
                   <Row label="Returned to suppliers" value={formatCurrency(purchases.returned_to_suppliers)} />
                 )}
@@ -270,6 +275,11 @@ export default function Reports() {
             <Row label="Stock Loss (damaged / expired / lost)" value={formatCurrency(report.stock_loss ?? 0)} />
             <Row label="Net Profit" value={formatCurrency(report.net_profit)} bold />
           </View>
+          {Number(report.products_missing_cost ?? 0) > 0 && (
+            <Text style={styles.warning}>
+              {`${report.products_missing_cost} products sold here have no cost price, so profit looks higher than it is. Add their cost in Products.`}
+            </Text>
+          )}
 
           {(report.stock_loss_items?.length ?? 0) > 0 && (
             <>
@@ -343,6 +353,7 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 }
 
 const styles = StyleSheet.create({
+  warning: { color: theme.colors.warning, fontSize: 13, fontWeight: "600", marginTop: -4, marginBottom: theme.spacing.md },
   container: { padding: theme.spacing.lg, backgroundColor: theme.colors.background },
   centered: {
     flex: 1,

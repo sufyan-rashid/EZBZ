@@ -12,10 +12,11 @@ import { formStyles } from "../../../../../src/lib/formStyles";
 import { theme } from "../../../../../src/lib/theme";
 import { Button } from "../../../../../src/components/button";
 import { ListRow, StatusPill, listStyles } from "../../../../../src/components/list-table";
+import { SegmentedControl } from "../../../../../src/components/segmented-control";
 
 type Entry = {
   id: string;
-  kind: "purchase" | "payment" | "return";
+  kind: "purchase" | "payment" | "return" | "refund";
   label: string;
   amount: number;
   paid?: number;
@@ -35,16 +36,20 @@ export default function SupplierDetail() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
+  const [oldBalance, setOldBalance] = useState("");
+  const [showOld, setShowOld] = useState(false);
+  const [payMethod, setPayMethod] = useState<"cash" | "online" | "bank">("cash");
   const [lastPurchaseId, setLastPurchaseId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!business || !id) return;
-    const [s, bal, pur, pay, ret] = await Promise.all([
+    const [s, bal, pur, pay, ret, back] = await Promise.all([
       supabase.from("suppliers").select("name, phone").eq("id", id).maybeSingle(),
       supabase.rpc("get_suppliers_with_balance", { p_business_id: business.id }),
-      supabase.from("purchases").select("id, purchase_number, total, amount_paid, status, created_at").eq("supplier_id", id),
-      supabase.from("supplier_payments").select("id, amount, created_at").eq("supplier_id", id),
+      supabase.from("purchases").select("id, purchase_number, kind, total, amount_paid, status, created_at").eq("supplier_id", id),
+      supabase.from("supplier_payments").select("id, amount, is_credit, notes, created_at").eq("supplier_id", id),
       supabase.from("purchase_returns").select("id, total, created_at").eq("supplier_id", id),
+      supabase.from("supplier_refunds").select("id, amount, created_at").eq("supplier_id", id),
     ]);
     setName(s.data?.name ?? "");
     setPhone(s.data?.phone ?? "");
@@ -54,13 +59,20 @@ export default function SupplierDetail() {
       ...((pur.data as any[]) ?? []).map((p) => ({
         id: p.id,
         kind: "purchase" as const,
-        label: p.purchase_number,
+        label: p.kind === "opening_balance" ? "Old balance" : p.purchase_number,
         amount: Number(p.total),
         paid: Number(p.amount_paid),
         cancelled: p.status === "cancelled",
         at: p.created_at,
       })),
-      ...((pay.data as any[]) ?? []).map((p) => ({ id: p.id, kind: "payment" as const, label: "Payment", amount: Number(p.amount), at: p.created_at })),
+      ...((pay.data as any[]) ?? []).map((p) => ({
+        id: p.id,
+        kind: "payment" as const,
+        label: p.is_credit ? "Kept from a cancelled purchase" : "Payment",
+        amount: Number(p.amount),
+        at: p.created_at,
+      })),
+      ...((back.data as any[]) ?? []).map((r) => ({ id: r.id, kind: "refund" as const, label: "Money back from supplier", amount: Number(r.amount), at: r.created_at })),
       ...((ret.data as any[]) ?? []).map((r) => ({ id: r.id, kind: "return" as const, label: "Returned stock", amount: Number(r.total), at: r.created_at })),
     ].sort((a, b) => b.at.localeCompare(a.at));
     setEntries(list);
@@ -77,10 +89,36 @@ export default function SupplierDetail() {
     const n = parseFloat(amount);
     if (!(n > 0)) return showAlert("Amount", "Enter an amount more than 0.");
     setSaving(true);
-    const { error } = await supabase.rpc("record_supplier_payment", { p_supplier_id: id, p_amount: n, p_payment_method: "cash" });
+    const { error } = await supabase.rpc("record_supplier_payment", { p_supplier_id: id, p_amount: n, p_payment_method: payMethod });
     setSaving(false);
     if (error) return showAlert("Error", error.message);
     setAmount("");
+    load();
+  }
+
+  // The supplier owes you (after a return or a cancelled purchase) and gives
+  // the money back.
+  async function received() {
+    const n = parseFloat(amount);
+    if (!(n > 0)) return showAlert("Amount", "Enter an amount more than 0.");
+    setSaving(true);
+    const { error } = await supabase.rpc("record_supplier_refund", { p_supplier_id: id, p_amount: n, p_payment_method: payMethod });
+    setSaving(false);
+    if (error) return showAlert("Error", error.message);
+    setAmount("");
+    load();
+  }
+
+  // What you already owed this supplier before using the app.
+  async function addOldBalance() {
+    const n = parseFloat(oldBalance);
+    if (!(n > 0)) return showAlert("Amount", "Enter an amount more than 0.");
+    setSaving(true);
+    const { error } = await supabase.rpc("add_supplier_opening_balance", { p_supplier_id: id, p_amount: n });
+    setSaving(false);
+    if (error) return showAlert("Error", error.message);
+    setOldBalance("");
+    setShowOld(false);
     load();
   }
 
@@ -142,9 +180,49 @@ export default function SupplierDetail() {
         <>
           <Text style={formStyles.label}>Pay the supplier</Text>
           <TextInput style={formStyles.input} keyboardType="decimal-pad" placeholder="Amount (Rs.) *" value={amount} onChangeText={setAmount} />
+          <SegmentedControl
+            options={[
+              { label: "Cash", value: "cash" },
+              { label: "JazzCash / Easypaisa", value: "online" },
+              { label: "Bank", value: "bank" },
+            ]}
+            value={payMethod}
+            onChange={setPayMethod}
+          />
           <Button title={saving ? "Saving..." : "Record Payment"} onPress={pay} loading={saving} />
         </>
       )}
+      {canAdd && balance < 0 && (
+        <>
+          <Text style={formStyles.label}>Money the supplier gave back</Text>
+          <TextInput style={formStyles.input} keyboardType="decimal-pad" placeholder="Amount (Rs.) *" value={amount} onChangeText={setAmount} />
+          <SegmentedControl
+            options={[
+              { label: "Cash", value: "cash" },
+              { label: "JazzCash / Easypaisa", value: "online" },
+              { label: "Bank", value: "bank" },
+            ]}
+            value={payMethod}
+            onChange={setPayMethod}
+          />
+          <Button title={saving ? "Saving..." : "Record money received"} onPress={received} loading={saving} />
+        </>
+      )}
+      {canAdd && editing &&
+        (showOld ? (
+          <View style={[formStyles.card, { marginTop: theme.spacing.sm }]}>
+            <Text style={formStyles.label}>Old balance you owed before the app</Text>
+            <TextInput style={formStyles.input} keyboardType="decimal-pad" placeholder="Amount (Rs.) *" value={oldBalance} onChangeText={setOldBalance} />
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Button title="Save" size="sm" onPress={addOldBalance} loading={saving} />
+              <Button title="Cancel" size="sm" variant="outline" onPress={() => setShowOld(false)} />
+            </View>
+          </View>
+        ) : (
+          <Pressable onPress={() => setShowOld(true)} style={{ marginTop: theme.spacing.sm }} hitSlop={6}>
+            <Text style={{ color: theme.colors.primary, fontWeight: "500" }}>+ Add old balance</Text>
+          </Pressable>
+        ))}
       {canAdd && (
         <View style={{ flexDirection: "row", gap: 8, marginTop: theme.spacing.sm }}>
           <Button
@@ -196,11 +274,11 @@ export default function SupplierDetail() {
                 <Text
                   style={[
                     listStyles.amount,
-                    e.kind !== "purchase" && { color: theme.colors.success },
+                    (e.kind === "payment" || e.kind === "return") && { color: theme.colors.success },
                     e.cancelled && { textDecorationLine: "line-through", color: theme.colors.muted },
                   ]}
                 >
-                  {e.kind !== "purchase" ? "- " : ""}
+                  {e.kind === "payment" || e.kind === "return" ? "- " : e.kind === "refund" ? "+ " : ""}
                   {formatCurrency(e.amount)}
                 </Text>
                 {e.cancelled ? (

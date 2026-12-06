@@ -27,7 +27,7 @@ export type PendingOrderPayload = {
 
 export type PendingReturnPayload = {
   customerId: string | null;
-  items: { product_id: string; product_name: string; quantity: number }[];
+  items: { product_id: string; product_name: string; quantity: number; damaged?: boolean }[];
   deductionType: "flat" | "percentage";
   deductionValue: number;
   notes: string;
@@ -47,6 +47,7 @@ export type PendingCustomerPaymentPayload = {
   customerId: string;
   customerName: string;
   amount: number;
+  method?: string;
 };
 
 export type PendingItem<T> = {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { View, Pressable, ScrollView, StyleSheet, Platform } from "react-native";
 import { Text } from "../../../src/components/translated";
 import * as FileSystem from "expo-file-system/legacy";
@@ -8,6 +9,7 @@ import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { can } from "../../../src/lib/permissions";
 import { theme } from "../../../src/lib/theme";
+import { ConfirmDelete } from "../../../src/components/confirm-delete";
 
 function escapeCSV(value: any) {
   const str = String(value ?? "");
@@ -48,7 +50,18 @@ async function exportCSV(filename: string, headers: string[], rows: (string | nu
 }
 
 export default function Data() {
-  const { business, permissions } = useBusiness();
+  const { business, permissions, role, refreshBusiness } = useBusiness();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  async function deleteBusiness() {
+    if (!business) return;
+    const { error } = await supabase.rpc("delete_my_business", { p_business_id: business.id });
+    if (error) return showAlert("Error", error.message);
+    setConfirmDelete(false);
+    showAlert("Deleted", "The business and all its data have been deleted.");
+    // With the business gone the app moves to another one, or to setting up a new one.
+    await refreshBusiness();
+  }
 
   async function exportProducts() {
     if (!business) return;
@@ -142,6 +155,30 @@ export default function Data() {
           <Text style={styles.exportButtonText}>Export Expenses</Text>
         </Pressable>
       </View>
+
+      {role === "Owner" && business && (
+        <>
+          <Text style={[styles.sectionTitle, styles.dangerTitle]}>Delete business</Text>
+          <View style={[styles.card, styles.dangerCard]}>
+            <Text style={styles.dangerText}>
+              Deletes this business and all of its data: products, sales, customers, udhaar, purchases, suppliers,
+              expenses and team. Export anything you want to keep first.
+            </Text>
+            <Pressable style={styles.dangerButton} onPress={() => setConfirmDelete(true)}>
+              <Text style={styles.dangerButtonText}>Delete this business</Text>
+            </Pressable>
+          </View>
+          <ConfirmDelete
+            visible={confirmDelete}
+            title="Delete this business?"
+            message="Everything in this business will be deleted for good, for you and your whole team:"
+            details={[business.name]}
+            confirmLabel="Delete business"
+            onCancel={() => setConfirmDelete(false)}
+            onConfirm={deleteBusiness}
+          />
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -159,4 +196,9 @@ const styles = StyleSheet.create({
   card: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.md },
   exportButton: { borderWidth: 1, borderColor: theme.colors.primary, borderRadius: theme.radius.md, padding: theme.spacing.md, alignItems: "center", marginBottom: theme.spacing.sm },
   exportButtonText: { color: theme.colors.primary, fontWeight: "600" },
+  dangerTitle: { color: theme.colors.error, marginTop: theme.spacing.xl },
+  dangerCard: { borderColor: theme.colors.error },
+  dangerText: { color: theme.colors.text, fontSize: 14, lineHeight: 20, marginBottom: theme.spacing.md },
+  dangerButton: { backgroundColor: theme.colors.error, borderRadius: theme.radius.md, padding: theme.spacing.md, alignItems: "center" },
+  dangerButtonText: { color: "#fff", fontWeight: "700" },
 });

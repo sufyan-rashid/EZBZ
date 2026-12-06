@@ -14,7 +14,7 @@ export default function MoreLayout() {
     <Stack screenOptions={{ headerShown: true, contentStyle: isDesktop ? desktopContentStyle : undefined }}>
       <Stack.Screen name="index" options={{ title: t("More"), headerShown: false }} />
       <Stack.Screen name="inventory/index" options={{ title: t("Inventory") }} />
-      <Stack.Screen name="inventory/[productId]" options={{ title: t("Adjust Stock") }} />
+      <Stack.Screen name="inventory/[productId]" options={{ title: t("Count stock") }} />
       <Stack.Screen name="expenses/index" options={{ title: t("Expenses") }} />
       <Stack.Screen name="expenses/new" options={{ title: t("Add Expense") }} />
       <Stack.Screen name="expenses/[id]" options={{ title: t("Edit Expense") }} />
@@ -34,6 +34,7 @@ export default function MoreLayout() {
       <Stack.Screen name="purchases/[id]" options={{ title: t("Purchase") }} />
       <Stack.Screen name="purchases/supplier-return" options={{ title: t("Return stock to supplier") }} />
       <Stack.Screen name="team/activity" options={{ title: t("Activity") }} />
+      <Stack.Screen name="cash" options={{ title: t("Cash drawer") }} />
     </Stack>
   );
 }

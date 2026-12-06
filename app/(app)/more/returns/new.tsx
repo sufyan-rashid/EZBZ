@@ -37,6 +37,8 @@ type CartItem = {
   unit: string | null;
   pack_size: number | null;
   pack_price: number | null;
+  // Came back broken or expired: not put back on sale, counted as a loss.
+  damaged?: boolean;
 };
 type PreviewItem = {
   product_id: string;
@@ -218,7 +220,7 @@ export default function NewReturn() {
       const { data, error } = await supabase.rpc("create_return", {
         p_business_id: business.id,
         p_customer_id: customerId || null,
-        p_items: validCart.map((c) => ({ product_id: c.product_id, quantity: c.quantity })),
+        p_items: validCart.map((c) => ({ product_id: c.product_id, quantity: c.quantity, damaged: !!c.damaged })),
         p_deduction_type: deductionType,
         p_deduction_value: deductionNum,
         p_notes: notes.trim() || null,
@@ -307,12 +309,16 @@ export default function NewReturn() {
     if (!business || !session) return;
     if (validCart.length === 0)
       return showAlert("No products", "Add at least one product being returned.");
+    if (deductionNum < 0) return showAlert("Deduction", "The deduction can't be less than 0.");
+    if (deductionType === "percentage" && deductionNum > 100) return showAlert("Deduction", "The deduction can't be more than 100%.");
+    if (deductionType === "flat" && preview && deductionNum > Number(preview.gross_amount) + 0.005)
+      return showAlert("Deduction", "The deduction can't be more than the return amount.");
 
     if (!isConnected) {
       setSaving(true);
       const pending = await addPendingReturn(business.id, session.user.id, {
         customerId: customerId || null,
-        items: validCart.map((c) => ({ product_id: c.product_id, product_name: c.name, quantity: c.quantity })),
+        items: validCart.map((c) => ({ product_id: c.product_id, product_name: c.name, quantity: c.quantity, damaged: !!c.damaged })),
         deductionType,
         deductionValue: deductionNum,
         notes: notes.trim(),
@@ -337,7 +343,7 @@ export default function NewReturn() {
     const { data, error } = await supabase.rpc("create_return", {
       p_business_id: business.id,
       p_customer_id: customerId || null,
-      p_items: validCart.map((c) => ({ product_id: c.product_id, quantity: c.quantity })),
+      p_items: validCart.map((c) => ({ product_id: c.product_id, quantity: c.quantity, damaged: !!c.damaged })),
       p_deduction_type: deductionType,
       p_deduction_value: deductionNum,
       p_notes: notes.trim() || null,
@@ -499,6 +505,16 @@ export default function NewReturn() {
                   ? `${formatQuantity(item.quantity, item)} = ${formatCurrency(pv.subtotal)}${pv.matched_sale ? " · matched to original sale" : " · without receipt"}`
                   : "Calculating price..."}
               </Text>
+              <Pressable
+                style={styles.damagedRow}
+                onPress={() => setCart((prev) => prev.map((c) => (c.product_id === item.product_id ? { ...c, damaged: !c.damaged } : c)))}
+                hitSlop={6}
+              >
+                <View style={[styles.checkbox, item.damaged && styles.checkboxOn]}>
+                  {item.damaged ? <Text style={styles.checkboxTick}>✓</Text> : null}
+                </View>
+                <Text style={styles.damagedText}>Damaged / can&apos;t sell again</Text>
+              </Pressable>
 
               {item.unit_type === "each" && (
                 <View style={styles.qtyRow}>
@@ -680,6 +696,11 @@ export default function NewReturn() {
 }
 
 const styles = StyleSheet.create({
+  damagedRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6, marginBottom: 4 },
+  checkbox: { width: 20, height: 20, borderRadius: 4, borderWidth: 2, borderColor: theme.colors.border, alignItems: "center", justifyContent: "center" },
+  checkboxOn: { backgroundColor: theme.colors.error, borderColor: theme.colors.error },
+  checkboxTick: { color: "#fff", fontSize: 13, fontWeight: "800" },
+  damagedText: { color: theme.colors.text, fontSize: 13 },
   previewError: { color: theme.colors.error, marginBottom: theme.spacing.sm },
   noReceiptNote: { color: theme.colors.warning, marginBottom: theme.spacing.sm, fontSize: 13 },
   container: { padding: theme.spacing.lg, backgroundColor: theme.colors.background },

@@ -34,6 +34,8 @@ type Purchase = {
   payment_method: string;
   notes: string | null;
   status: string;
+  kind?: string;
+  cancel_refunded?: boolean | null;
   created_at: string;
   supplier_id: string | null;
   suppliers: { name: string; phone: string | null } | null;
@@ -46,23 +48,28 @@ export default function PurchaseDetail() {
   const [p, setP] = useState<Purchase | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
+  const [dueLeft, setDueLeft] = useState<number | null>(null);
 
+  const businessId = business?.id;
   const load = useCallback(async () => {
-    if (!id) return;
-    const [head, lines] = await Promise.all([
+    if (!id || !businessId) return;
+    const [head, lines, dues] = await Promise.all([
       supabase
         .from("purchases")
-        .select("id, purchase_number, subtotal, discount_amount, total, amount_paid, payment_method, notes, status, created_at, supplier_id, suppliers(name, phone)")
+        .select("id, purchase_number, subtotal, discount_amount, total, amount_paid, payment_method, notes, status, kind, cancel_refunded, created_at, supplier_id, suppliers(name, phone)")
         .eq("id", id)
         .maybeSingle(),
       supabase
         .from("purchase_items")
         .select("id, quantity, free_quantity, unit_cost, list_unit_cost, subtotal, discount_amount, products(name, unit_type, unit, pack_size, pack_price)")
         .eq("purchase_id", id),
+      supabase.rpc("get_purchase_dues", { p_business_id: businessId }),
     ]);
     setP((head.data as any) ?? null);
     setItems((lines.data as any) ?? []);
-  }, [id]);
+    const row = ((dues.data as { purchase_id: string; due_left: number }[] | null) ?? []).find((d) => d.purchase_id === id);
+    setDueLeft(row ? Number(row.due_left) : null);
+  }, [id, businessId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -79,25 +86,39 @@ export default function PurchaseDetail() {
   }
 
   const cancelled = p.status === "cancelled";
-  const due = Number(p.total) - Number(p.amount_paid);
+  // After payments made on the supplier's page, oldest bill first.
+  const due = dueLeft ?? Number(p.total) - Number(p.amount_paid);
+  const paid = Number(p.amount_paid);
+
+  async function doCancel(moneyBack: boolean) {
+    setBusy(true);
+    const { error } = await supabase.rpc("cancel_purchase", { p_purchase_id: p!.id, p_money_back: moneyBack });
+    setBusy(false);
+    if (error) return showAlert("Error", error.message);
+    load();
+  }
 
   function cancel() {
+    // Money paid for this bill either came back, or the supplier keeps it and
+    // owes it to you (it shows on their khata).
+    if (paid > 0 && p!.supplier_id) {
+      showAlert(
+        "Cancel this purchase?",
+        `Its stock is taken back out. You paid ${formatCurrency(paid)} for it. Did the supplier give that money back?`,
+        [
+          { text: "Keep", style: "cancel" },
+          { text: "Yes, money back", onPress: () => doCancel(true) },
+          { text: "No, supplier owes me", style: "destructive", onPress: () => doCancel(false) },
+        ],
+      );
+      return;
+    }
     showAlert(
       "Cancel this purchase?",
       "Its stock is taken back out, cost prices go back to what they were, and it is removed from the supplier's khata.",
       [
         { text: "Keep", style: "cancel" },
-        {
-          text: "Cancel purchase",
-          style: "destructive",
-          onPress: async () => {
-            setBusy(true);
-            const { error } = await supabase.rpc("cancel_purchase", { p_purchase_id: p!.id });
-            setBusy(false);
-            if (error) return showAlert("Error", error.message);
-            load();
-          },
-        },
+        { text: "Cancel purchase", style: "destructive", onPress: () => doCancel(true) },
       ],
     );
   }
@@ -122,7 +143,7 @@ export default function PurchaseDetail() {
   return (
     <ScrollView contentContainerStyle={formStyles.container}>
       <View style={formStyles.rowBetween}>
-        <Text style={{ fontSize: 20, fontWeight: "600", color: theme.colors.text, fontFamily: monoFont }}>{p.purchase_number}</Text>
+        <Text style={{ fontSize: 20, fontWeight: "600", color: theme.colors.text, fontFamily: monoFont }}>{p.kind === "opening_balance" ? "Old balance" : p.purchase_number}</Text>
         {cancelled ? <StatusPill tone="muted" label="Cancelled" /> : due > 0.005 ? <StatusPill tone="warning" label={`Due ${formatCurrency(due)}`} /> : <StatusPill tone="success" label="Paid" />}
       </View>
       <Text style={formStyles.muted}>
@@ -174,6 +195,11 @@ export default function PurchaseDetail() {
           <Text style={formStyles.muted}>Paid at the time</Text>
           <Text>{formatCurrency(p.amount_paid)}</Text>
         </View>
+        {cancelled && paid > 0 && p.cancel_refunded != null && (
+          <Text style={formStyles.hint}>
+            {p.cancel_refunded ? "The supplier gave this money back." : "The supplier kept this money. It is on their khata as money they owe you."}
+          </Text>
+        )}
       </View>
       {p.notes ? <Text style={formStyles.hint}>{p.notes}</Text> : null}
 

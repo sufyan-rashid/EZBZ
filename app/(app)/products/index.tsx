@@ -49,6 +49,8 @@ export default function ProductsList() {
   const isDesktop = useIsDesktop();
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const [showTools, setShowTools] = useState(false);
+  const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
 
@@ -69,7 +71,14 @@ export default function ProductsList() {
     const { data: cats } = await supabase.from("product_categories").select("id, name").eq("business_id", business.id).order("name");
     setCategories(cats ?? []);
   }, [business?.id, search]);
-  const shownProducts = categoryFilter ? products.filter((p: any) => p.category_id === categoryFilter) : products;
+  const shownProducts = products.filter((p: any) => {
+    if (categoryFilter && p.category_id !== categoryFilter) return false;
+    if (stockFilter === "out") return p.stock_quantity <= 0;
+    if (stockFilter === "low") return p.stock_quantity > 0 && p.stock_quantity <= p.low_stock_threshold;
+    return true;
+  });
+  const lowCount = products.filter((p) => p.stock_quantity > 0 && p.stock_quantity <= p.low_stock_threshold).length;
+  const outCount = products.filter((p) => p.stock_quantity <= 0).length;
 
   useFocusEffect(
     useCallback(() => {
@@ -96,6 +105,11 @@ export default function ProductsList() {
         )}
       </View>
       {(canAdd || canEdit) && (
+        <Pressable onPress={() => setShowTools((v) => !v)} hitSlop={6} style={{ marginBottom: theme.spacing.sm }}>
+          <Text style={styles.categoriesLink}>{showTools ? "− Hide tools" : "+ Categories, prices, import"}</Text>
+        </Pressable>
+      )}
+      {(canAdd || canEdit) && showTools && (
         <View style={styles.linksRow}>
           {canEdit && (
             <Pressable onPress={() => router.push("/(app)/products/categories")}>
@@ -115,6 +129,15 @@ export default function ProductsList() {
         </View>
       )}
 
+      <SegmentedControl
+        options={[
+          { label: "All stock", value: "all" },
+          { label: `Low stock (${lowCount})`, value: "low" },
+          { label: `Out of stock (${outCount})`, value: "out" },
+        ]}
+        value={stockFilter}
+        onChange={setStockFilter}
+      />
       {categories.length > 0 && (
         <SegmentedControl
           options={[{ label: "All", value: "" }, ...categories.map((c) => ({ label: c.name, value: c.id }))]}
@@ -133,8 +156,8 @@ export default function ProductsList() {
         ListHeaderComponent={isDesktop && products.length > 0 ? <ListHeader columns={COLUMNS} /> : null}
         ListEmptyComponent={
           <View style={listStyles.emptyBox}>
-            <Text style={listStyles.emptyText}>No products yet.</Text>
-            {canAdd && <Button title="Add Product" onPress={() => router.push("/(app)/products/new")} />}
+            <Text style={listStyles.emptyText}>{stockFilter === "all" ? "No products yet." : "No products here."}</Text>
+            {canAdd && stockFilter === "all" && <Button title="Add Product" onPress={() => router.push("/(app)/products/new")} />}
           </View>
         }
         renderItem={({ item }) => {

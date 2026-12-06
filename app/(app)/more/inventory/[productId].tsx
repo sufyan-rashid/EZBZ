@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
-import { View, Pressable, FlatList, StyleSheet } from "react-native";
+import { View, FlatList, StyleSheet } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
-import { useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useLocalSearchParams, useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { fetchProductCosts } from "../../../../src/lib/productCosts";
 import { showAlert } from "../../../../src/lib/alert";
@@ -23,28 +23,30 @@ type Transaction = {
   unit_cost: number | null;
 };
 
-const ADD_REASONS = ["Stock received", "Correction", "Other"];
-const REMOVE_REASONS = ["Damaged", "Expired", "Lost / Stolen", "Correction", "Other"];
-// Removals for these reasons are written off: their value at average cost is
-// counted as a loss against profit (see adjust_stock / get_report).
-const LOSS_REASONS = new Set(["Damaged", "Expired", "Lost / Stolen"]);
+// New stock comes in through a purchase. Here the shopkeeper only says how
+// many are really on the shelf, and why the number is different.
+const LESS_REASONS = ["Damaged", "Expired", "Lost / Stolen", "Count short", "Supplier gave less", "Entry mistake"];
+const MORE_REASONS = ["Found extra", "Entry mistake"];
+// Written off at average cost and taken off profit (see adjust_stock / get_report).
+const LOSS_REASONS = new Set(["Damaged", "Expired", "Lost / Stolen", "Count short"]);
 const toOptions = (list: string[]) => list.map((r) => ({ label: r, value: r }));
 
-export default function AdjustStock() {
+export default function StockCount() {
   const { productId } = useLocalSearchParams<{ productId: string }>();
   const { permissions } = useBusiness();
+  const router = useRouter();
   const [productName, setProductName] = useState("");
   const [currentStock, setCurrentStock] = useState(0);
   const [unitType, setUnitType] = useState<UnitType>("each");
   const [unitLabel, setUnitLabel] = useState<string | null>(null);
   const [packSize, setPackSize] = useState<number | null>(null);
-  const [amount, setAmount] = useState("");
-  const [direction, setDirection] = useState<"add" | "remove">("add");
-  const [reason, setReason] = useState(ADD_REASONS[0]);
-  const [totalCost, setTotalCost] = useState("");
-  const [currentCostPrice, setCurrentCostPrice] = useState<number | null>(null);
+  const [counted, setCounted] = useState("");
+  const [reason, setReason] = useState("");
+  const [cost, setCost] = useState<number | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const fmt = (n: number) => formatQuantity(n, { unit_type: unitType, unit: unitLabel, pack_size: packSize, pack_price: null });
 
   const loadProduct = useCallback(async () => {
     const { data, error } = await supabase
@@ -55,12 +57,12 @@ export default function AdjustStock() {
     if (error) console.log("Error fetching product:", error.message);
     if (data) {
       setProductName(data.name);
-      setCurrentStock(data.stock_quantity);
+      setCurrentStock(Number(data.stock_quantity));
       setUnitType((data.unit_type as UnitType) ?? "each");
       setUnitLabel(data.unit ?? null);
       setPackSize(data.pack_size ?? null);
       const costs = await fetchProductCosts(data.business_id, [productId as string]);
-      setCurrentCostPrice(costs[productId as string] ?? 0);
+      setCost(costs[productId as string] ?? 0);
     }
   }, [productId]);
 
@@ -82,45 +84,47 @@ export default function AdjustStock() {
     }, [loadProduct, loadTransactions]),
   );
 
-  function changeDirection(next: "add" | "remove") {
-    setDirection(next);
-    setReason(next === "add" ? ADD_REASONS[0] : REMOVE_REASONS[0]);
-  }
+  const countedNum = counted.trim() === "" ? NaN : parseFloat(counted);
+  const diff = isNaN(countedNum) ? 0 : countedNum - currentStock;
+  const reasons = diff < 0 ? LESS_REASONS : diff > 0 ? MORE_REASONS : [];
+  const chosen = reasons.includes(reason) ? reason : "";
+  const loss = diff < 0 && LOSS_REASONS.has(chosen) && cost != null ? -diff * cost : null;
+  const newCost = diff > 0 && chosen === "Found extra" && cost != null && currentStock > 0 ? (currentStock * cost) / countedNum : null;
 
-  const amountNum = parseFloat(amount);
-  const isLoss = direction === "remove" && LOSS_REASONS.has(reason);
-  const lossPreview =
-    isLoss && amountNum > 0 && currentCostPrice != null ? amountNum * currentCostPrice : null;
-
-  async function handleAdjust() {
-    const num = parseFloat(amount);
-    if (isNaN(num) || num <= 0) {
-      showAlert("Invalid amount", "Enter a number greater than 0.");
+  async function save() {
+    if (isNaN(countedNum) || countedNum < 0) {
+      showAlert("Invalid amount", "Enter how many are on the shelf.");
       return;
     }
-    let totalCostNum: number | null = null;
-    if (direction === "add" && totalCost.trim()) {
-      totalCostNum = parseFloat(totalCost);
-      if (isNaN(totalCostNum) || totalCostNum < 0) {
-        showAlert("Invalid cost", "Enter a valid total cost, or leave it blank to keep the current cost price.");
-        return;
-      }
+    if (diff === 0) {
+      showAlert("Stock is correct", "The count matches the stock. Nothing to change.");
+      return;
     }
-    const change = direction === "add" ? num : -num;
+    if (!chosen) {
+      showAlert("Reason", "Choose why the count is different.");
+      return;
+    }
+    if (chosen === "Supplier gave less") {
+      showAlert(
+        "Return it to the supplier",
+        "If the supplier sent fewer than the bill says, open that supplier and use Return stock. Their bill goes down and so does the stock.",
+      );
+      router.push("/(app)/more/purchases");
+      return;
+    }
     setLoading(true);
-    const { error } = await supabase.rpc("adjust_stock", {
+    const { error } = await supabase.rpc("set_stock_count", {
       p_product_id: productId,
-      p_quantity_change: change,
-      p_reason: reason,
-      p_total_cost: totalCostNum,
+      p_counted: countedNum,
+      p_reason: chosen,
     });
     setLoading(false);
     if (error) {
       showAlert("Error", error.message);
       return;
     }
-    setAmount("");
-    setTotalCost("");
+    setCounted("");
+    setReason("");
     loadProduct();
     loadTransactions();
   }
@@ -128,9 +132,7 @@ export default function AdjustStock() {
   if (!can(permissions, "inventory", "edit")) {
     return (
       <View style={styles.centered}>
-        <Text style={{ color: theme.colors.muted }}>
-          You don&apos;t have permission to adjust inventory.
-        </Text>
+        <Text style={{ color: theme.colors.muted }}>You don&apos;t have permission to adjust inventory.</Text>
       </View>
     );
   }
@@ -139,74 +141,47 @@ export default function AdjustStock() {
     <View style={styles.container}>
       <Text style={styles.title}>{productName}</Text>
       <Text style={styles.currentStock}>
-        Current stock: {formatQuantity(currentStock, { unit_type: unitType, unit: unitLabel, pack_size: packSize, pack_price: null })}
-        {currentCostPrice != null ? ` · Avg. cost Rs. ${currentCostPrice.toFixed(2)} / ${unitLabel ?? "unit"}` : ""}
+        In the app: {fmt(currentStock)}
+        {cost != null ? ` · Avg. cost Rs. ${cost.toFixed(2)} / ${unitLabel ?? "unit"}` : ""}
       </Text>
 
-      <View style={styles.adjustRow}>
-        <Pressable
-          style={[styles.dirButton, direction === "add" && styles.dirButtonActive]}
-          onPress={() => changeDirection("add")}
-        >
-          <Text style={[styles.dirText, direction === "add" && styles.dirTextActive]}>+ Add</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.dirButton, direction === "remove" && styles.dirButtonActive]}
-          onPress={() => changeDirection("remove")}
-        >
-          <Text style={[styles.dirText, direction === "remove" && styles.dirTextActive]}>− Remove</Text>
-        </Pressable>
-      </View>
-
+      <Text style={styles.label}>How many are on the shelf?</Text>
       <TextInput
         style={styles.input}
-        placeholder={unitType === "each" ? "Amount" : `Amount (${unitLabel ?? "units"})`}
+        placeholder={unitType === "each" ? "Count" : `Count (${unitLabel ?? "units"})`}
         keyboardType="decimal-pad"
-        value={amount}
-        onChangeText={setAmount}
+        value={counted}
+        onChangeText={setCounted}
       />
       {unitType === "pack" && packSize ? (
-        <Text style={styles.hint}>
-          Enter total individual {unitLabel ?? "unit"}s — e.g. one pack = {packSize}.
-        </Text>
+        <Text style={styles.hint}>Count single {unitLabel ?? "unit"}s — one pack = {packSize}.</Text>
       ) : null}
+      <Text style={styles.hint}>New stock you bought goes in through Purchases, so its cost is right.</Text>
 
-      {direction === "add" && (
+      {diff !== 0 && (
         <>
-          <TextInput
-            style={styles.input}
-            placeholder="Total cost for this stock (Rs., optional)"
-            keyboardType="decimal-pad"
-            value={totalCost}
-            onChangeText={setTotalCost}
-          />
-          <Text style={styles.hint}>
-            What you paid in total for this batch — e.g. 5 packs at Rs. 150 each = 750. Leave blank
-            to keep the current cost price. We&apos;ll blend it with what&apos;s already in stock to
-            keep your profit numbers accurate.
+          <Text style={[styles.diff, { color: diff < 0 ? theme.colors.error : theme.colors.success }]}>
+            {diff < 0 ? `${fmt(-diff)} less than the app` : `${fmt(diff)} more than the app`}
           </Text>
+          <Text style={styles.label}>Why?</Text>
+          <SegmentedControl options={toOptions(reasons)} value={chosen} onChange={setReason} />
+          {loss != null && (
+            <Text style={styles.lossHint}>{`Recorded as a loss of Rs. ${loss.toFixed(2)} and taken off profit.`}</Text>
+          )}
+          {chosen === "Entry mistake" && (
+            <Text style={styles.hint}>Only the number is fixed. No loss is recorded.</Text>
+          )}
+          {newCost != null && (
+            <Text style={styles.hint}>{`Nothing more was paid, so the cost per piece becomes Rs. ${newCost.toFixed(2)}.`}</Text>
+          )}
         </>
       )}
 
-      <SegmentedControl
-        options={toOptions(direction === "add" ? ADD_REASONS : REMOVE_REASONS)}
-        value={reason}
-        onChange={setReason}
-      />
-
-      {isLoss && (
-        <Text style={styles.lossHint}>
-          {lossPreview != null
-            ? `Recorded as a loss of Rs. ${lossPreview.toFixed(2)} (at avg. cost) and deducted from profit.`
-            : "Recorded as a loss at the average cost price and deducted from profit."}
-        </Text>
-      )}
-
       <Button
-        title={loading ? "Saving..." : "Save Adjustment"}
-        onPress={handleAdjust}
+        title={chosen === "Supplier gave less" ? "Go to suppliers" : "Save count"}
+        onPress={save}
         loading={loading}
-        style={{ marginBottom: theme.spacing.lg }}
+        style={{ marginBottom: theme.spacing.lg, marginTop: theme.spacing.sm }}
       />
 
       <Text style={styles.historyTitle}>Recent History</Text>
@@ -218,9 +193,9 @@ export default function AdjustStock() {
           <View style={styles.historyRow}>
             <Text style={styles.historyText}>
               {item.quantity > 0 ? "+" : ""}
-              {item.quantity} ({formatQuantity(item.previous_quantity, { unit_type: unitType, unit: unitLabel, pack_size: packSize, pack_price: null })}
+              {item.quantity} ({fmt(item.previous_quantity)}
               {" → "}
-              {formatQuantity(item.new_quantity, { unit_type: unitType, unit: unitLabel, pack_size: packSize, pack_price: null })})
+              {fmt(item.new_quantity)})
             </Text>
             <Text style={styles.historyReason}>{item.reason ?? item.type}</Text>
             {item.type === "loss" && item.unit_cost != null && (
@@ -247,20 +222,7 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 20, fontWeight: "700", color: theme.colors.text },
   currentStock: { color: theme.colors.muted, marginBottom: theme.spacing.lg },
-  adjustRow: { flexDirection: "row", marginBottom: theme.spacing.md },
-  dirButton: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing.md,
-    alignItems: "center",
-    marginRight: theme.spacing.sm,
-    backgroundColor: theme.colors.surface,
-  },
-  dirButtonActive: { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary },
-  dirText: { color: theme.colors.text, fontWeight: "600" },
-  dirTextActive: { color: "#fff" },
+  label: { color: theme.colors.text, fontWeight: "600", marginBottom: theme.spacing.sm },
   input: {
     borderWidth: 1,
     borderColor: theme.colors.border,
@@ -268,14 +230,9 @@ const styles = StyleSheet.create({
     padding: theme.spacing.md,
     marginBottom: theme.spacing.md,
     backgroundColor: theme.colors.surface,
+    fontSize: 18,
   },
-  pickerWrapper: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    marginBottom: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-  },
+  diff: { fontSize: 16, fontWeight: "700", marginBottom: theme.spacing.md },
   hint: { color: theme.colors.muted, fontSize: 12, marginTop: -theme.spacing.sm, marginBottom: theme.spacing.md },
   historyTitle: { fontSize: 16, fontWeight: "700", color: theme.colors.text, marginBottom: theme.spacing.sm },
   historyRow: { paddingVertical: theme.spacing.sm, borderBottomWidth: 1, borderBottomColor: theme.colors.border },

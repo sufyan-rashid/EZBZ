@@ -203,7 +203,7 @@ export default function OrderDetail() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.orderNumber}>{order.order_number}</Text>
+      <Text style={styles.orderNumber}>{order.order_number.startsWith("OB-") ? "Old udhaar" : order.order_number}</Text>
       <Text
         style={[
           styles.status,

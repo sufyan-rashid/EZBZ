@@ -44,6 +44,7 @@ export default function NewExpense() {
   const [date, setDate] = useState(todayLocalISO());
   const [notes, setNotes] = useState("");
   const [repeatMonthly, setRepeatMonthly] = useState(false);
+  const [method, setMethod] = useState<"cash" | "online" | "bank">("cash");
   const [loading, setLoading] = useState(false);
 
   async function handleSave() {
@@ -68,6 +69,7 @@ export default function NewExpense() {
       date,
       notes: notes.trim() || null,
       repeat_monthly: repeatMonthly,
+      payment_method: method,
     });
     setLoading(false);
     if (error) {
@@ -100,6 +102,16 @@ export default function NewExpense() {
         keyboardType="decimal-pad"
         value={amount}
         onChangeText={setAmount}
+      />
+      <Text style={styles.label}>Paid by</Text>
+      <SegmentedControl
+        options={[
+          { label: "Cash", value: "cash" },
+          { label: "JazzCash / Easypaisa", value: "online" },
+          { label: "Bank", value: "bank" },
+        ]}
+        value={method}
+        onChange={setMethod}
       />
       <Text style={styles.label}>Repeat every month</Text>
       <SegmentedControl

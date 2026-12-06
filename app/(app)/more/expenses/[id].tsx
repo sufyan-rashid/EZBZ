@@ -40,6 +40,7 @@ export default function EditExpense() {
   const [date, setDate] = useState("");
   const [notes, setNotes] = useState("");
   const [repeatMonthly, setRepeatMonthly] = useState(false);
+  const [method, setMethod] = useState<"cash" | "online" | "bank">("cash");
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -57,7 +58,8 @@ export default function EditExpense() {
           setAmount(String(data.amount));
           setDate(data.date);
           setNotes(data.notes ?? "");
-      setRepeatMonthly(!!(data as any).repeat_monthly);
+          setRepeatMonthly(!!(data as any).repeat_monthly);
+          setMethod(((data as any).payment_method as "cash" | "online" | "bank") ?? "cash");
         }
         setLoadingData(false);
       });
@@ -79,6 +81,7 @@ export default function EditExpense() {
         date,
         notes: notes.trim() || null,
         repeat_monthly: repeatMonthly,
+        payment_method: method,
       })
       .eq("id", id);
     setLoading(false);
@@ -126,6 +129,16 @@ export default function EditExpense() {
         value={amount}
         onChangeText={setAmount}
         editable={canEdit}
+      />
+      <Text style={styles.label}>Paid by</Text>
+      <SegmentedControl
+        options={[
+          { label: "Cash", value: "cash" },
+          { label: "JazzCash / Easypaisa", value: "online" },
+          { label: "Bank", value: "bank" },
+        ]}
+        value={method}
+        onChange={setMethod}
       />
       <Text style={styles.label}>Repeat every month</Text>
       <SegmentedControl

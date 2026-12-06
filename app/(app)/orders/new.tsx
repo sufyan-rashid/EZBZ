@@ -24,9 +24,9 @@ import { BarcodeField, BarcodeScanner, ScanButton, type ScanResult } from "../..
 
 const PAYMENT_METHODS = [
   { label: "Cash", value: "cash" },
+  { label: "JazzCash / Easypaisa", value: "online" },
+  { label: "Bank", value: "bank" },
   { label: "Card", value: "card" },
-  { label: "Bank Transfer", value: "bank" },
-  { label: "Other", value: "other" },
 ] as const;
 
 const DISCOUNT_TYPES = [
@@ -87,6 +87,7 @@ export default function NewOrder() {
   );
   // Each customer's earlier udhaar, so a payment can also clear old balance.
   const [customerDues, setCustomerDues] = useState<Record<string, number>>({});
+  const [customerAdvances, setCustomerAdvances] = useState<Record<string, number>>({});
   const [priceText, setPriceText] = useState<Record<string, string>>({});
   const firstAllowedDiscount = discountOptions[0]?.value;
   const { isConnected } = useNetwork();
@@ -126,6 +127,8 @@ export default function NewOrder() {
   // Money handed over above the bill: give change back, or clear old udhaar.
   const [extraToUdhaar, setExtraToUdhaar] = useState(false);
   const [printChoice, setPrintChoice] = useState<PrintChoice>("none");
+  // Discount, note and bill printing stay folded away until needed.
+  const [showExtras, setShowExtras] = useState(false);
   const [lastSale, setLastSale] = useState<LastSale | null>(null);
   const [held, setHeld] = useState<HeldSale[]>([]);
   const [showHeld, setShowHeld] = useState(false);
@@ -271,8 +274,13 @@ export default function NewOrder() {
       supabase.rpc("get_customers_with_balance", { p_business_id: business.id }),
     ).then(({ data }) => {
       const dues: Record<string, number> = {};
-      for (const c of (data as { id: string; total_due: number }[] | null) ?? []) dues[c.id] = Number(c.total_due) || 0;
+      const advances: Record<string, number> = {};
+      for (const c of (data as { id: string; total_due: number; advance?: number }[] | null) ?? []) {
+        dues[c.id] = Number(c.total_due) || 0;
+        advances[c.id] = Number(c.advance) || 0;
+      }
       setCustomerDues(dues);
+      setCustomerAdvances(advances);
     });
   }
 
@@ -472,16 +480,16 @@ export default function NewOrder() {
   }, [total, amountPaidTouched]);
 
   // amountPaid holds what the customer handed over. Above the bill it is change
-  // to give back, or (for a customer with old udhaar, if chosen) a payment
-  // towards that udhaar.
+  // to give back, or (for a saved customer, if chosen) kept with the shop:
+  // first for their old udhaar, the rest as advance for next time.
   const receivedNum = Math.max(0, parseFloat(amountPaid) || 0);
-  const selectedCustomerDue = customerId && customerId !== "__new__" ? (customerDues[customerId] ?? 0) : 0;
-  const canPayOldUdhaar = selectedCustomerDue > 0 && receivedNum > total + 0.005;
-  const amountPaidNum =
-    canPayOldUdhaar && extraToUdhaar ? Math.min(receivedNum, total + selectedCustomerDue) : Math.min(receivedNum, total);
+  const isSavedCustomer = !!customerId && customerId !== "__new__";
+  const selectedCustomerDue = isSavedCustomer ? (customerDues[customerId] ?? 0) : 0;
+  const selectedCustomerAdvance = isSavedCustomer ? (customerAdvances[customerId] ?? 0) : 0;
+  const canPayOldUdhaar = isSavedCustomer && receivedNum > total + 0.005;
+  const amountPaidNum = canPayOldUdhaar && extraToUdhaar ? receivedNum : Math.min(receivedNum, total);
   const due = Math.max(0, total - amountPaidNum);
-  // Paid above this order's total goes to the customer's earlier udhaar.
-  const towardOldBalance = customerId ? Math.max(0, amountPaidNum - total) : 0;
+  const extraKept = customerId ? Math.max(0, amountPaidNum - total) : 0;
   const changeDue = Math.max(0, receivedNum - amountPaidNum);
 
   function resetFormForNextSale() {
@@ -570,19 +578,13 @@ export default function NewOrder() {
         "The amount paid is more than the order total. For cash, enter the money received in the Cash received box to see the change.",
       );
     }
-    if (customerId && customerId !== "__new__" && amountPaidNum > total + selectedCustomerDue + 0.005) {
-      return showAlert(
-        "Amount paid",
-        `This customer can pay at most ${formatCurrency(total + selectedCustomerDue)}: this order plus their earlier udhaar.`,
-      );
-    }
     if (customerId === "__new__" && amountPaidNum > total + 0.005) {
       return showAlert("Amount paid", "A new customer has no earlier udhaar, so they can pay at most the order total.");
     }
     // Udhaar limit: staff are stopped, the owner is warned.
     const picked = customers.find((c) => c.id === customerId);
     const limit = picked?.credit_limit != null ? Number(picked.credit_limit) : null;
-    const dueAfter = selectedCustomerDue + total - amountPaidNum;
+    const dueAfter = selectedCustomerDue + total - amountPaidNum - selectedCustomerAdvance;
     if (limit != null && dueAfter > limit + 0.005 && !overLimitOk) {
       const msg = `This sale takes ${picked?.name}'s udhaar to ${formatCurrency(dueAfter)}, above their limit of ${formatCurrency(limit)}.`;
       if (role !== "Owner") return showAlert("Udhaar limit", msg + " Take more payment, or ask the owner.");
@@ -1181,40 +1183,29 @@ export default function NewOrder() {
         })
       )}
 
-      {discountOptions.length > 0 && (
-        <>
-          <Text style={styles.label}>Discount</Text>
-          <SegmentedControl options={discountOptions} value={discountType} onChange={setDiscountType} />
-          <TextInput
-            style={styles.input}
-            placeholder="Discount amount"
-            keyboardType="decimal-pad"
-            value={discountValue}
-            onChangeText={setDiscountValue}
-          />
-          {discountType === "flat" && salesRules.discount_flat_max != null && (
-            <Text style={styles.fieldHint}>You can give up to {formatCurrency(salesRules.discount_flat_max)}</Text>
-          )}
-          {discountType === "percentage" && salesRules.discount_percent_max != null && (
-            <Text style={styles.fieldHint}>You can give up to {salesRules.discount_percent_max}%</Text>
-          )}
-        </>
-      )}
-
-      <TextInput
-        style={[styles.input, { height: 70 }]}
-        placeholder="Notes (optional)"
-        multiline
-        value={notes}
-        onChangeText={setNotes}
-      />
-
-      <Text style={styles.label}>Payment Method</Text>
-      <SegmentedControl options={PAYMENT_METHODS} value={paymentMethod} onChange={setPaymentMethod} />
+      {/* Checkout: total, what the customer gave, and what that means. */}
+      <View style={styles.summary}>
+        {discountAmount > 0 && (
+          <>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Subtotal</Text>
+              <Text style={styles.summaryValue}>{formatCurrency(subtotal)}</Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Discount</Text>
+              <Text style={styles.summaryValue}>{`- ${formatCurrency(discountAmount)}`}</Text>
+            </View>
+          </>
+        )}
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabelBold}>Total</Text>
+          <Text style={styles.summaryValueBold}>{formatCurrency(total)}</Text>
+        </View>
+      </View>
 
       <Text style={styles.label}>Customer gave (Rs.)</Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, { fontSize: 20, fontWeight: "600" }]}
         placeholder="Customer gave (Rs.)"
         keyboardType="decimal-pad"
         value={amountPaid}
@@ -1222,70 +1213,86 @@ export default function NewOrder() {
           setAmountPaidTouched(true);
           setAmountPaid(v);
         }}
+        selectTextOnFocus
       />
+      <SegmentedControl options={PAYMENT_METHODS} value={paymentMethod} onChange={setPaymentMethod} />
 
-      {selectedCustomerDue > 0 && (
-        <Text style={styles.fieldHint}>
-          Earlier udhaar: {formatCurrency(selectedCustomerDue)}. They can pay up to{" "}
-          {formatCurrency(total + selectedCustomerDue)} now.
-        </Text>
-      )}
       {canPayOldUdhaar && (
-        <View style={{ marginBottom: theme.spacing.md }}>
-          <Text style={styles.fieldHint}>{`${formatCurrency(receivedNum - total)} more than the bill. What should happen to it?`}</Text>
+        <View style={{ marginBottom: theme.spacing.sm }}>
+          <Text style={styles.fieldHint}>{`${formatCurrency(receivedNum - total)} more than the bill:`}</Text>
           <SegmentedControl
             options={[
               { label: "Give change", value: "change" },
-              { label: "Pay old udhaar", value: "udhaar" },
+              { label: "Keep in their khata", value: "udhaar" },
             ]}
             value={extraToUdhaar ? "udhaar" : "change"}
             onChange={(v) => setExtraToUdhaar(v === "udhaar")}
           />
         </View>
       )}
-      {towardOldBalance > 0 && (
-        <Text style={[styles.fieldHint, { color: theme.colors.success }]}>
-          {formatCurrency(towardOldBalance)} will go to their earlier udhaar.
+
+      {/* One plain line saying what happens with the money. */}
+      {validCart.length === 0 ? null : changeDue > 0.005 ? (
+        <Text style={styles.changeText}>{`Give back: ${formatCurrency(changeDue)}`}</Text>
+      ) : due > 0.005 ? (
+        <Text style={[styles.changeText, { color: theme.colors.warning }]}>{`Udhaar on this bill: ${formatCurrency(due)}`}</Text>
+      ) : extraKept > 0.005 ? (
+        <Text style={[styles.changeText, { color: theme.colors.success }]}>{`${formatCurrency(extraKept)} goes to their khata`}</Text>
+      ) : (
+        <Text style={[styles.changeText, { color: theme.colors.success }]}>Paid in full</Text>
+      )}
+      {(selectedCustomerDue > 0 || selectedCustomerAdvance > 0) && (
+        <Text style={styles.fieldHint}>
+          {selectedCustomerAdvance > 0
+            ? `Their khata: ${formatCurrency(selectedCustomerAdvance)} advance (used for any udhaar).`
+            : `Their khata: ${formatCurrency(selectedCustomerDue)} udhaar from before.`}
         </Text>
       )}
-      {changeDue > 0.005 && <Text style={styles.changeText}>{`Give back: ${formatCurrency(changeDue)}`}</Text>}
 
-      <View style={styles.summary}>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Subtotal</Text>
-          <Text style={styles.summaryValue}>{formatCurrency(subtotal)}</Text>
+      <Pressable onPress={() => setShowExtras((v) => !v)} hitSlop={6} style={{ marginVertical: theme.spacing.sm }}>
+        <Text style={{ color: theme.colors.primary, fontWeight: "600" }}>
+          {showExtras ? "− Hide discount, note, printing" : "+ Discount, note, printing"}
+        </Text>
+      </Pressable>
+      {showExtras && (
+        <View>
+          {discountOptions.length > 0 && (
+            <>
+              <Text style={styles.label}>Discount</Text>
+              <SegmentedControl options={discountOptions} value={discountType} onChange={setDiscountType} />
+              <TextInput
+                style={styles.input}
+                placeholder="Discount amount"
+                keyboardType="decimal-pad"
+                value={discountValue}
+                onChangeText={setDiscountValue}
+              />
+              {discountType === "flat" && salesRules.discount_flat_max != null && (
+                <Text style={styles.fieldHint}>You can give up to {formatCurrency(salesRules.discount_flat_max)}</Text>
+              )}
+              {discountType === "percentage" && salesRules.discount_percent_max != null && (
+                <Text style={styles.fieldHint}>You can give up to {salesRules.discount_percent_max}%</Text>
+              )}
+            </>
+          )}
+          <TextInput
+            style={[styles.input, { height: 70 }]}
+            placeholder="Notes (optional)"
+            multiline
+            value={notes}
+            onChangeText={setNotes}
+          />
+          <Text style={styles.label}>Bill after saving</Text>
+          <SegmentedControl
+            options={PRINT_OPTIONS}
+            value={printChoice}
+            onChange={(v) => {
+              setPrintChoice(v);
+              AsyncStorage.setItem(PRINT_KEY, v).catch(() => {});
+            }}
+          />
         </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Discount</Text>
-          <Text style={styles.summaryValue}>{formatCurrency(discountAmount)}</Text>
-        </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabelBold}>Total</Text>
-          <Text style={styles.summaryValueBold}>{formatCurrency(total)}</Text>
-        </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Paid</Text>
-          <Text style={styles.summaryValue}>{formatCurrency(amountPaidNum)}</Text>
-        </View>
-        {due > 0 && (
-          <View style={styles.summaryRow}>
-            <Text style={[styles.summaryLabel, { color: theme.colors.warning }]}>Due</Text>
-            <Text style={[styles.summaryValue, { color: theme.colors.warning, fontWeight: "700" }]}>
-              {formatCurrency(due)}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      <Text style={[styles.label, { marginTop: theme.spacing.md }]}>Bill after saving</Text>
-      <SegmentedControl
-        options={PRINT_OPTIONS}
-        value={printChoice}
-        onChange={(v) => {
-          setPrintChoice(v);
-          AsyncStorage.setItem(PRINT_KEY, v).catch(() => {});
-        }}
-      />
+      )}
       <View style={{ flexDirection: "row", gap: 8, marginTop: theme.spacing.sm }}>
         <Button
           title={saving ? "Saving..." : isConnected ? "Save sale" : "Save sale (offline)"}
@@ -1296,11 +1303,11 @@ export default function NewOrder() {
         {cart.length > 0 && <Button title="Hold" variant="outline" onPress={holdSale} />}
       </View>
 
-      <Text style={styles.hint}>
-        {isConnected
-          ? "Saving completes the sale immediately and updates stock."
-          : "You're offline — this sale will be saved on this device and synced automatically once you're back online."}
-      </Text>
+      {!isConnected && (
+        <Text style={styles.hint}>
+          You&apos;re offline — this sale will be saved on this device and synced automatically once you&apos;re back online.
+        </Text>
+      )}
       </View>
     </ScrollView>
   );

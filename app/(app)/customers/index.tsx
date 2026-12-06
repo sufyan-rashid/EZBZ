@@ -28,6 +28,7 @@ type Customer = {
   total_purchases: number;
   total_paid: number;
   total_due: number;
+  advance?: number;
 };
 
 export default function CustomersList() {
@@ -115,6 +116,8 @@ export default function CustomersList() {
           const status =
             item.total_due > 0 ? (
               <StatusPill tone="warning" label={`Due ${formatCurrency(item.total_due)}`} />
+            ) : Number(item.advance ?? 0) > 0 ? (
+              <StatusPill tone="success" label={`Advance ${formatCurrency(Number(item.advance))}`} />
             ) : (
               <StatusPill tone="muted" label="Settled" />
             );

@@ -95,6 +95,9 @@ export async function syncPendingOrders(
         p_payment_method: item.payload.paymentMethod,
         p_amount_paid: item.payload.amountPaid,
         p_client_ref: item.local_id,
+        // Sold while offline: the goods already left the shop, so the sale is
+        // saved even if another device sold the last pieces meanwhile.
+        p_allow_negative_stock: true,
       });
       if (error) throw error;
 
@@ -136,7 +139,7 @@ export async function syncPendingReturns(
       const { error } = await supabase.rpc("create_return", {
         p_business_id: businessId,
         p_customer_id: item.payload.customerId || null,
-        p_items: item.payload.items.map((line) => ({ product_id: line.product_id, quantity: line.quantity })),
+        p_items: item.payload.items.map((line) => ({ product_id: line.product_id, quantity: line.quantity, damaged: !!line.damaged })),
         p_deduction_type: item.payload.deductionType,
         p_deduction_value: item.payload.deductionValue,
         p_notes: item.payload.notes || null,
@@ -225,6 +228,7 @@ export async function syncPendingCustomerPayments(
       const { error } = await supabase.rpc("record_customer_payment", {
         p_customer_id: item.payload.customerId,
         p_amount: item.payload.amount,
+        p_payment_method: item.payload.method ?? "cash",
         p_client_ref: item.local_id,
       });
       if (error) throw error;

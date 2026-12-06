@@ -29,28 +29,23 @@ export default function More() {
       title: "Daily work",
       items: [
         { name: "Purchases & Suppliers", route: "/(app)/more/purchases", show: can(permissions, "purchases", "view") },
-        { name: "Returns", route: "/(app)/more/returns", show: can(permissions, "returns", "view") },
+        { name: "Cash drawer", route: "/(app)/more/cash", show: can(permissions, "reports", "view") },
         { name: "Expenses", route: "/(app)/more/expenses", show: can(permissions, "expenses", "view") },
-        { name: "Inventory", route: "/(app)/more/inventory", show: can(permissions, "inventory", "view") },
-        {
-          name: pendingTotal > 0 ? `Pending Sync (${pendingTotal})` : "Pending Sync",
-          route: "/(app)/more/pending-sync",
-          show: true,
-        },
+        { name: "Returns", route: "/(app)/more/returns", show: can(permissions, "returns", "view") },
+        // Only when something is waiting, so it isn't one more thing to read.
+        { name: `Pending Sync (${pendingTotal})`, route: "/(app)/more/pending-sync", show: pendingTotal > 0 },
       ],
     },
     {
       title: "Accounts",
-      items: [
-        { name: "Reports", route: "/(app)/more/reports", show: can(permissions, "reports", "view") },
-        { name: "Data", route: "/(app)/more/data", show: can(permissions, "data", "view") },
-        { name: "Business Settings", route: "/(app)/more/settings", show: can(permissions, "settings", "view") },
-      ],
+      items: [{ name: "Reports", route: "/(app)/more/reports", show: can(permissions, "reports", "view") }],
     },
     {
-      title: "Team & Access",
+      title: "Shop",
       items: [
         { name: "Team", route: "/(app)/more/team", show: can(permissions, "team", "view") },
+        { name: "Business Settings", route: "/(app)/more/settings", show: can(permissions, "settings", "view") },
+        { name: "Data", route: "/(app)/more/data", show: can(permissions, "data", "view") },
       ],
     },
     {

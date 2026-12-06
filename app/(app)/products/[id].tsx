@@ -255,7 +255,7 @@ export default function EditProduct() {
       </View>
       {can(permissions, "inventory", "edit") ? (
         <Button
-          title="Adjust stock"
+          title="Count stock"
           variant="outline"
           size="sm"
           onPress={() => router.push({ pathname: "/(app)/more/inventory/[productId]", params: { productId: String(id) } })}

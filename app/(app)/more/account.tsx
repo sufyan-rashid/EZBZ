@@ -7,6 +7,8 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { Button } from "../../../src/components/button";
 import { theme } from "../../../src/lib/theme";
 import { PasswordInput } from "../../../src/components/password-input";
+import { ConfirmDelete } from "../../../src/components/confirm-delete";
+import { useBusiness } from "../../../src/hooks/useBusiness";
 
 // Every logged-in user can reach this screen regardless of what business
 // permissions they've been granted — it's their own account, not a business
@@ -14,6 +16,10 @@ import { PasswordInput } from "../../../src/components/password-input";
 // feature, which gates Business Settings / Data instead.
 export default function MyAccount() {
   const { session } = useAuth();
+  const { memberships, isPlatformAdmin } = useBusiness();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // Businesses this person owns; the ones they own alone go with the account.
+  const owned = memberships.filter((m) => m.role === "Owner").map((m) => m.business.name);
 
   const [fullName, setFullName] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
@@ -66,15 +72,13 @@ export default function MyAccount() {
     ]);
   }
 
-  function handleDeleteAccount() {
-    showAlert(
-      "Delete Account",
-      "This logs you out. Your business data stays safe and is never deleted this way. For a permanent account deletion, please contact support — that part isn't automated yet.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Log Out", style: "destructive", onPress: () => supabase.auth.signOut() },
-      ],
-    );
+  async function deleteAccount() {
+    const { error } = await supabase.rpc("delete_my_account");
+    if (error) return showAlert("Error", error.message);
+    setConfirmDelete(false);
+    showAlert("Account deleted", "Your account and its data have been deleted.");
+    // The login no longer exists; clear it from this device.
+    await supabase.auth.signOut({ scope: "local" });
   }
 
   return (
@@ -114,9 +118,24 @@ export default function MyAccount() {
       <Pressable style={styles.logoutButton} onPress={handleLogout}>
         <Text style={styles.logoutButtonText}>Log Out</Text>
       </Pressable>
-      <Pressable style={styles.deleteButton} onPress={handleDeleteAccount}>
-        <Text style={styles.deleteButtonText}>Delete Account</Text>
-      </Pressable>
+      {!isPlatformAdmin && (
+        <Pressable style={styles.deleteButton} onPress={() => setConfirmDelete(true)}>
+          <Text style={styles.deleteButtonText}>Delete Account</Text>
+        </Pressable>
+      )}
+      <ConfirmDelete
+        visible={confirmDelete}
+        title="Delete your account?"
+        message={
+          owned.length
+            ? "Your login will be deleted. Businesses you own will be deleted with all their data, unless they have another owner:"
+            : "Your login will be deleted and you will be removed from every team. Sales and records you made stay with the business."
+        }
+        details={owned}
+        confirmLabel="Delete account"
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={deleteAccount}
+      />
     </ScrollView>
   );
 }

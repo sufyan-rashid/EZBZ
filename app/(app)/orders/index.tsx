@@ -50,6 +50,8 @@ export default function OrdersList() {
       .from("orders")
       .select("id, order_number, status, total, amount_paid, credited_amount, created_at, customers(name)")
       .eq("business_id", business.id)
+      // Old udhaar entries live on the customer's khata, not in sales.
+      .neq("kind", "opening_balance")
       .order("created_at", { ascending: false });
     const { data, error } = await query;
     if (error) console.log("Error fetching orders:", error.message);

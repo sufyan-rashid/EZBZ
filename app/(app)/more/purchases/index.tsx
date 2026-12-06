@@ -21,6 +21,7 @@ type Purchase = {
   amount_paid: number;
   created_at: string;
   status: string;
+  kind?: string;
   due_date: string | null;
   suppliers: { name: string } | null;
 };
@@ -37,22 +38,29 @@ export default function PurchasesHome() {
   const [view, setView] = useState<"suppliers" | "purchases">("suppliers");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [dues, setDues] = useState<Record<string, number> | null>(null);
 
   const load = useCallback(async () => {
     if (!business) return;
-    const [s, p] = await Promise.all([
+    const [s, p, d] = await Promise.all([
       supabase.rpc("get_suppliers_with_balance", { p_business_id: business.id }),
       supabase
         .from("purchases")
-        .select("id, purchase_number, total, amount_paid, status, due_date, created_at, suppliers(name)")
+        .select("id, purchase_number, total, amount_paid, status, kind, due_date, created_at, suppliers(name)")
         .eq("business_id", business.id)
         .order("created_at", { ascending: false })
         .limit(100),
+      supabase.rpc("get_purchase_dues", { p_business_id: business.id }),
     ]);
     if (s.error) console.log("Suppliers:", s.error.message);
     if (p.error) console.log("Purchases:", p.error.message);
     setSuppliers((s.data as Supplier[] | null) ?? []);
     setPurchases((p.data as any) ?? []);
+    // What is really still unpaid on each bill, after payments made on the
+    // supplier's page (oldest bill first).
+    const map: Record<string, number> = {};
+    for (const row of (d.data as { purchase_id: string; due_left: number }[] | null) ?? []) map[row.purchase_id] = Number(row.due_left);
+    setDues(d.error ? null : map);
   }, [business?.id]);
 
   useFocusEffect(
@@ -127,13 +135,13 @@ export default function PurchasesHome() {
             </View>
           }
           renderItem={({ item }) => {
-            const due = Number(item.total) - Number(item.amount_paid);
+            const due = dues && item.id in dues ? dues[item.id] : Number(item.total) - Number(item.amount_paid);
             return (
               <ListRow onPress={() => router.push({ pathname: "/(app)/more/purchases/[id]", params: { id: item.id } })}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={listStyles.primary} numberOfLines={1}>{item.suppliers?.name ?? "No supplier"}</Text>
                   <Text style={listStyles.secondary}>
-                    <Text style={{ fontFamily: monoFont, fontSize: 12 }}>{item.purchase_number}</Text> ·{" "}
+                    <Text style={{ fontFamily: monoFont, fontSize: 12 }}>{item.kind === "opening_balance" ? "Old balance" : item.purchase_number}</Text> ·{" "}
                     {new Date(item.created_at).toLocaleDateString()}
                   </Text>
                 </View>
@@ -142,7 +150,7 @@ export default function PurchasesHome() {
                   {item.status === "cancelled" ? (
                     <StatusPill tone="muted" label="Cancelled" />
                   ) : (
-                    due > 0 && <StatusPill tone="warning" label={`Due ${formatCurrency(due)}`} />
+                    due > 0 ? <StatusPill tone="warning" label={`Due ${formatCurrency(due)}`} /> : <StatusPill tone="success" label="Paid" />
                   )}
                   {item.status !== "cancelled" && due > 0 && item.due_date && (
                     <Text style={[listStyles.secondary, new Date(item.due_date) < new Date() && { color: theme.colors.error }]}>
