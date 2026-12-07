@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View, Pressable, StyleSheet, ScrollView } from "react-native";
+import { View, StyleSheet, ScrollView } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
 import { useRouter } from "expo-router";
 import { Linking } from "react-native";
@@ -7,46 +7,29 @@ import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { theme } from "../../../../src/lib/theme";
-import { can, GranularPermissions } from "../../../../src/lib/permissions";
-import { PermissionsGrid } from "../../../../src/components/permissions-grid";
+import { can, GranularPermissions, ROLE_PRESETS } from "../../../../src/lib/permissions";
+import { AccessEditor, RolePicker, matchingPreset } from "../../../../src/components/access-editor";
 import { Button } from "../../../../src/components/button";
-
-export const ROLE_PRESETS: { label: string; permissions: GranularPermissions }[] = [
-  {
-    label: "Cashier",
-    permissions: {
-      orders: { view: true, add: true },
-      customers: { view: true, add: true },
-      sales: { receive_payments: true },
-    },
-  },
-  {
-    label: "Manager",
-    permissions: {
-      dashboard: { view: true },
-      orders: { view: true, add: true, edit: true, delete: true },
-      customers: { view: true, add: true, edit: true },
-      products: { view: true, add: true, edit: true },
-      inventory: { view: true, edit: true },
-      expenses: { view: true, add: true, edit: true },
-      reports: { view: true },
-      returns: { view: true, add: true },
-      sales: { price: true, discount_flat: true, discount_percent: true, receive_payments: true, view_costs: true },
-    },
-  },
-];
 
 export default function InviteTeamMember() {
   const router = useRouter();
   const { business, permissions: myPermissions } = useBusiness();
   const [email, setEmail] = useState("");
-  const [roleLabel, setRoleLabel] = useState("Staff");
-  const [permissions, setPermissions] = useState<GranularPermissions>({});
+  const [choice, setChoice] = useState(ROLE_PRESETS[0].label);
+  const [title, setTitle] = useState("");
+  const [permissions, setPermissions] = useState<GranularPermissions>(ROLE_PRESETS[0].permissions);
   const [loading, setLoading] = useState(false);
+  const roleLabel = choice === "Custom" ? title.trim() || "Staff" : choice;
 
-  function applyPreset(preset: (typeof ROLE_PRESETS)[number]) {
-    setRoleLabel(preset.label);
-    setPermissions(preset.permissions);
+  function pick(label: string) {
+    setChoice(label);
+    const preset = ROLE_PRESETS.find((p) => p.label === label);
+    if (preset) setPermissions(preset.permissions);
+  }
+
+  function change(next: GranularPermissions) {
+    setPermissions(next);
+    setChoice(matchingPreset(next));
   }
 
   async function handleInvite() {
@@ -59,7 +42,7 @@ export default function InviteTeamMember() {
       p_business_id: business.id,
       p_email: email.trim().toLowerCase(),
       p_permissions: permissions,
-      p_role_label: roleLabel.trim() || "Staff",
+      p_role_label: roleLabel,
     });
     setLoading(false);
     if (error) {
@@ -113,23 +96,20 @@ export default function InviteTeamMember() {
         value={email}
         onChangeText={setEmail}
       />
-      <TextInput
-        style={styles.input}
-        placeholder="Role label (e.g. Cashier)"
-        value={roleLabel}
-        onChangeText={setRoleLabel}
-      />
+      <Text style={styles.label}>What will they do?</Text>
+      <RolePicker selected={choice} onPick={pick} />
+      {choice === "Custom" && (
+        <TextInput
+          style={styles.input}
+          placeholder="Job title (e.g. Helper)"
+          value={title}
+          onChangeText={setTitle}
+        />
+      )}
 
-      <View style={styles.presetRow}>
-        {ROLE_PRESETS.map((preset) => (
-          <Pressable key={preset.label} style={styles.presetButton} onPress={() => applyPreset(preset)}>
-            <Text style={styles.presetButtonText}>{preset.label} preset</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Text style={styles.label}>What can they access?</Text>
-      <PermissionsGrid permissions={permissions} onChange={setPermissions} />
+      <Text style={styles.label}>Exactly what they can do</Text>
+      <Text style={styles.subHint}>Tap a section to see or change it.</Text>
+      <AccessEditor permissions={permissions} onChange={change} />
 
       <Button
         title={loading ? "Sending..." : "Send Invitation"}
@@ -138,7 +118,7 @@ export default function InviteTeamMember() {
         style={{ marginTop: theme.spacing.lg }}
       />
       <Text style={styles.footNote}>
-        Nothing is granted by default — pick exactly what this person can access.
+        You can change this any time from the Team screen.
       </Text>
     </ScrollView>
   );
@@ -161,16 +141,7 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.md,
     backgroundColor: theme.colors.surface,
   },
-  presetRow: { flexDirection: "row", marginBottom: theme.spacing.lg },
-  presetButton: {
-    borderWidth: 1,
-    borderColor: theme.colors.primary,
-    borderRadius: theme.radius.md,
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.md,
-    marginRight: theme.spacing.sm,
-  },
-  presetButtonText: { color: theme.colors.primary, fontWeight: "600", fontSize: 12 },
-  label: { fontSize: 14, fontWeight: "600", color: theme.colors.text, marginBottom: theme.spacing.sm },
+  label: { fontSize: 15, fontWeight: "700", color: theme.colors.text, marginBottom: theme.spacing.sm, marginTop: theme.spacing.sm },
+  subHint: { color: theme.colors.muted, fontSize: 12, marginTop: -4, marginBottom: theme.spacing.sm },
   footNote: { color: theme.colors.muted, fontSize: 12, textAlign: "center", marginTop: theme.spacing.sm },
 });

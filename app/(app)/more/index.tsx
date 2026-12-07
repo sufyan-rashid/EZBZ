@@ -29,7 +29,6 @@ export default function More() {
       title: "Daily work",
       items: [
         { name: "Purchases & Suppliers", route: "/(app)/more/purchases", show: can(permissions, "purchases", "view") },
-        { name: "Cash drawer", route: "/(app)/more/cash", show: can(permissions, "reports", "view") },
         { name: "Expenses", route: "/(app)/more/expenses", show: can(permissions, "expenses", "view") },
         { name: "Returns", route: "/(app)/more/returns", show: can(permissions, "returns", "view") },
         // Only when something is waiting, so it isn't one more thing to read.

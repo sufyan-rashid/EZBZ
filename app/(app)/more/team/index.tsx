@@ -5,7 +5,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
-import { can, countGrantedActions, GranularPermissions } from "../../../../src/lib/permissions";
+import { accessAreas, can, GranularPermissions } from "../../../../src/lib/permissions";
 import { Button } from "../../../../src/components/button";
 import { theme } from "../../../../src/lib/theme";
 
@@ -144,7 +144,8 @@ export default function Team() {
         keyExtractor={(item) => item.id}
         scrollEnabled={false}
         renderItem={({ item }) => {
-          const grantedCount = countGrantedActions(item.permissions);
+          const areas = accessAreas(item.permissions);
+          const isOwner = item.role === "Owner";
           return (
             <Pressable
               style={styles.card}
@@ -157,9 +158,15 @@ export default function Team() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>{item.full_name ?? "Unknown"}</Text>
                 {item.email ? <Text style={styles.email}>{item.email}</Text> : null}
+                <Text style={styles.role}>{isOwner ? "Owner" : item.role}</Text>
                 <Text style={styles.detail}>
-                  {item.role} · {grantedCount} permission{grantedCount === 1 ? "" : "s"}
+                  {isOwner
+                    ? "Full access"
+                    : areas.length
+                      ? areas.flatMap((a, i) => (i ? [", ", a] : [a]))
+                      : "No access yet"}
                 </Text>
+                {canEdit && !isOwner ? <Text style={styles.changeLink}>Change access ›</Text> : null}
               </View>
               {canDelete && item.id !== memberId && (item.role !== "Owner" || ownerCount > 1) && (
                 <Pressable onPress={() => handleRemove(item)}>
@@ -233,6 +240,8 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 15, fontWeight: "600", color: theme.colors.text },
   email: { color: theme.colors.muted, fontSize: 12, marginTop: 1 },
+  role: { color: theme.colors.text, fontSize: 13, fontWeight: "600", marginTop: 4 },
   detail: { color: theme.colors.muted, fontSize: 12, marginTop: 2 },
+  changeLink: { color: theme.colors.primary, fontSize: 13, fontWeight: "600", marginTop: 6 },
   removeText: { color: theme.colors.error, fontWeight: "600" },
 });

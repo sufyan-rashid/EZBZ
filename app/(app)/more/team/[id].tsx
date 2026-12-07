@@ -1,13 +1,12 @@
 import { useCallback, useState } from "react";
-import { View, StyleSheet, ScrollView, Pressable } from "react-native";
+import { View, StyleSheet, ScrollView } from "react-native";
 import { Text } from "../../../../src/components/translated";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
-import { can, GranularPermissions } from "../../../../src/lib/permissions";
-import { PermissionsGrid } from "../../../../src/components/permissions-grid";
-import { ROLE_PRESETS } from "./invite";
+import { can, GranularPermissions, normalizeAccess, ROLE_PRESETS } from "../../../../src/lib/permissions";
+import { AccessEditor, RolePicker, matchingPreset } from "../../../../src/components/access-editor";
 
 import { Button } from "../../../../src/components/button";
 import { theme } from "../../../../src/lib/theme";
@@ -19,6 +18,7 @@ export default function EditTeamMember() {
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [permissions, setPermissions] = useState<GranularPermissions>({});
+  const [choice, setChoice] = useState("Custom");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [promoting, setPromoting] = useState(false);
@@ -33,7 +33,9 @@ export default function EditTeamMember() {
     if (data) {
       setName((data as any).profiles?.full_name ?? "Team member");
       setRole(data.role);
-      setPermissions((data.permissions as GranularPermissions) ?? {});
+      const p = normalizeAccess(data.permissions as GranularPermissions);
+      setPermissions(p);
+      setChoice(matchingPreset(p));
     }
     setLoading(false);
   }, [id]);
@@ -43,6 +45,17 @@ export default function EditTeamMember() {
       load();
     }, [load]),
   );
+
+  function pick(label: string) {
+    setChoice(label);
+    const preset = ROLE_PRESETS.find((p) => p.label === label);
+    if (preset) setPermissions(preset.permissions);
+  }
+
+  function change(next: GranularPermissions) {
+    setPermissions(next);
+    setChoice(matchingPreset(next));
+  }
 
   async function handleSave() {
     setSaving(true);
@@ -106,22 +119,15 @@ export default function EditTeamMember() {
       <Text style={styles.name}>{name}</Text>
       <Text style={styles.roleText}>{role}</Text>
 
-      <Text style={styles.label}>What can they access?</Text>
-      <View style={{ flexDirection: "row", gap: 8, marginBottom: theme.spacing.md }}>
-        {ROLE_PRESETS.map((preset) => (
-          <Pressable
-            key={preset.label}
-            onPress={() => setPermissions(preset.permissions)}
-            style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: theme.colors.surface }}
-          >
-            <Text style={{ color: theme.colors.primary, fontWeight: "500" }}>{`${preset.label} preset`}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <PermissionsGrid permissions={permissions} onChange={setPermissions} />
+      <Text style={styles.label}>What do they do?</Text>
+      <RolePicker selected={choice} onPick={pick} />
+
+      <Text style={styles.label}>Exactly what they can do</Text>
+      <Text style={styles.subHint}>Tap a section to see or change it.</Text>
+      <AccessEditor permissions={permissions} onChange={change} />
 
       <Button
-        title={saving ? "Saving..." : "Save Permissions"}
+        title={saving ? "Saving..." : "Save"}
         onPress={handleSave}
         loading={saving}
         style={{ marginTop: theme.spacing.lg }}
@@ -151,5 +157,6 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 20, fontWeight: "700", color: theme.colors.text },
   roleText: { color: theme.colors.muted, marginBottom: theme.spacing.lg },
-  label: { fontSize: 14, fontWeight: "600", color: theme.colors.text, marginBottom: theme.spacing.sm },
+  label: { fontSize: 15, fontWeight: "700", color: theme.colors.text, marginBottom: theme.spacing.sm, marginTop: theme.spacing.sm },
+  subHint: { color: theme.colors.muted, fontSize: 12, marginTop: -4, marginBottom: theme.spacing.sm },
 });
