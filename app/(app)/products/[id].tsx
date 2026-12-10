@@ -4,6 +4,7 @@ import { Text, TextInput } from "../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
+import { PriceFields } from "../../../src/components/price-fields";
 import { fetchProductCosts } from "../../../src/lib/productCosts";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -207,46 +208,19 @@ export default function EditProduct() {
         This can&apos;t be changed after the product is created (it would make past stock history ambiguous).
       </Text>
 
-      {unitType === "pack" && (
-        <TextInput
-          style={styles.input}
-          placeholder="Price for a full pack (Rs.) *"
-          keyboardType="decimal-pad"
-          value={packPrice}
-          onChangeText={setPackPrice}
-          editable={canEdit}
-        />
-      )}
-      <TextInput
-        style={styles.input}
-        placeholder={
-          unitType === "weight"
-            ? `Price per ${unitLabel ?? "unit"} (Rs.) *`
-            : unitType === "pack"
-              ? `Price per single ${unitLabel ?? "unit"} (Rs.) *`
-              : "Selling Price (Rs.) *"
-        }
-        keyboardType="decimal-pad"
-        value={sellingPrice}
-        onChangeText={setSellingPrice}
+      <PriceFields
+        unitType={unitType}
+        unitLabel={unitLabel}
+        packSize={packSize}
+        cost={costPrice}
+        onCost={setCostPrice}
+        costVisible={costVisible}
+        packPrice={packPrice}
+        onPackPrice={setPackPrice}
+        sellingPrice={sellingPrice}
+        onSellingPrice={setSellingPrice}
         editable={canEdit}
       />
-      {costVisible && (
-        <TextInput
-          style={styles.input}
-          placeholder={unitType === "pack" ? "Cost Price per Pack (Rs.) *" : "Cost Price (Rs.) *"}
-          keyboardType="decimal-pad"
-          value={costPrice}
-          onChangeText={setCostPrice}
-          editable={canEdit}
-        />
-      )}
-      {unitType === "pack" && (
-        <Text style={styles.stockHint}>
-          What a full pack costs you — not the per-unit cost. Profit is worked out per base unit
-          automatically, whether it&apos;s sold as a whole pack or broken into loose units.
-        </Text>
-      )}
       <View style={styles.stockRow}>
         <Text style={styles.stockLabel}>Current Stock</Text>
         <Text style={styles.stockValue}>

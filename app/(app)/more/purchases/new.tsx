@@ -7,6 +7,7 @@ import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { useNetwork } from "../../../../src/hooks/useNetwork";
 import { can } from "../../../../src/lib/permissions";
+import { DEFAULT_MARGIN, profitOf, suggestPrice } from "../../../../src/lib/pricing";
 import { formatCurrency } from "../../../../src/lib/currency";
 import { fetchProductCosts } from "../../../../src/lib/productCosts";
 import { UnitType, WEIGHT_UNIT_OPTIONS } from "../../../../src/lib/units";
@@ -44,6 +45,8 @@ type Line = {
   // Existing products: last cost and price, and an optional new price.
   lastCost: number | null;
   sellingPrice: number | null;
+  // Pack items: current price of a full pack. newSelling is then a pack price.
+  packPrice: number | null;
   newSelling: string;
   // New products only.
   sell: string;
@@ -65,7 +68,6 @@ const NEW_UNIT_TYPES = [
   { label: "Pack + Loose Units", value: "pack" },
 ] as const;
 const WEIGHT_UNITS = WEIGHT_UNIT_OPTIONS.map((u) => ({ label: u, value: u }));
-const DEFAULT_MARGIN = 0.2;
 const DISCOUNT_TYPES = [
   { label: "Rs.", value: "flat" },
   { label: "%", value: "percentage" },
@@ -176,6 +178,7 @@ export default function NewPurchase() {
             packSell: "",
             lastCost: costs[p.id] ?? null,
             sellingPrice: Number(p.selling_price),
+            packPrice: p.pack_price != null ? Number(p.pack_price) : null,
             newSelling: "",
             sell: "",
             free: "",
@@ -233,6 +236,7 @@ export default function NewPurchase() {
         packSell: "",
         lastCost: last,
         sellingPrice: Number(p.selling_price),
+        packPrice: p.pack_price != null ? Number(p.pack_price) : null,
         newSelling: "",
         sell: "",
         free: "",
@@ -260,6 +264,7 @@ export default function NewPurchase() {
         packSell: "",
         lastCost: null,
         sellingPrice: null,
+        packPrice: null,
         newSelling: "",
         sell: "",
         free: "",
@@ -339,7 +344,9 @@ export default function NewPurchase() {
               free_quantity: num(l.free) || 0,
               discount_type: l.discType,
               discount_value: num(l.discValue) || 0,
-              ...(l.newSelling.trim() !== "" && num(l.newSelling) >= 0 ? { new_selling_price: num(l.newSelling) } : {}),
+              ...(l.unit_type !== "pack" && l.newSelling.trim() !== "" && num(l.newSelling) >= 0
+                ? { new_selling_price: num(l.newSelling) }
+                : {}),
             }
           : {
               new_product: {
@@ -365,6 +372,17 @@ export default function NewPurchase() {
     setSaving(false);
     if (error) return showAlert("Error", error.message);
     const result = data as { purchase_id: string; purchase_number: string; total: number; supplier_id: string | null };
+    // New pack prices: the single-unit price moves by the same share.
+    for (const l of lines) {
+      if (l.unit_type !== "pack" || !l.product_id || l.newSelling.trim() === "" || !(num(l.newSelling) >= 0)) continue;
+      const newPack = round(num(l.newSelling));
+      const single = l.packPrice && l.sellingPrice != null ? round((l.sellingPrice * newPack) / l.packPrice) : null;
+      const { error: priceError } = await supabase
+        .from("products")
+        .update({ pack_price: newPack, ...(single != null ? { selling_price: single } : {}) })
+        .eq("id", l.product_id);
+      if (priceError) showAlert("Price not changed", `${l.name}: ${priceError.message}`);
+    }
     if (payBy !== "none" && total - paidNum > 0.005) {
       const d = new Date();
       d.setDate(d.getDate() + parseInt(payBy, 10));
@@ -506,16 +524,18 @@ export default function NewPurchase() {
         const real = effectiveCost(l);
         const hasDeal = (num(l.free) || 0) > 0 || (num(l.discValue) || 0) > 0 || billDiscount > 0;
         const cost = hasDeal ? real : listCost;
-        // Pack items keep a separate pack price, so they skip the "raise the price" note.
-        const costRose = !isPack && l.product_id && l.lastCost != null && cost > l.lastCost + 0.005;
-        const packSuggest = isPack && num(l.cost) > 0 ? Math.round(num(l.cost) * (1 + DEFAULT_MARGIN)) : null;
-        const singleSuggest = isPack && packSuggest != null && b.size > 0 ? Math.round(packSuggest / b.size) : null;
-        const suggestedSell =
-          l.product_id && costRose && l.sellingPrice != null && l.lastCost
-            ? Math.round((l.sellingPrice * cost) / l.lastCost)
-            : cost > 0
-              ? Math.round(cost * (1 + DEFAULT_MARGIN))
-              : null;
+        // Pack items are priced and costed per full pack; others per unit.
+        const per = isPack && b.size > 0 ? b.size : 1;
+        const perLabel = isPack ? "pack" : l.unit_type === "weight" ? (l.unit ?? "kg") : "piece";
+        const lineCost = cost * per;
+        const curSell = isPack ? l.packPrice : l.sellingPrice;
+        const costRose = !!l.product_id && l.lastCost != null && cost > l.lastCost + 0.005;
+        const profitNow = l.product_id && curSell != null && cost > 0 ? profitOf(curSell, lineCost) : null;
+        const packSuggest = isPack ? suggestPrice(lineCost) : null;
+        const singleSuggest = isPack ? suggestPrice(cost) : null;
+        // When cost rises, keep the product's old profit share (at least the default).
+        const oldShare = curSell != null && l.lastCost ? curSell / (l.lastCost * per) - 1 : 0;
+        const suggestedSell = suggestPrice(lineCost, costRose ? Math.max(oldShare, DEFAULT_MARGIN) : DEFAULT_MARGIN);
         return (
           <View key={l.key} style={[formStyles.card, { marginTop: theme.spacing.sm }]}>
             <View style={formStyles.rowBetween}>
@@ -600,7 +620,7 @@ export default function NewPurchase() {
                   <TextInput style={[formStyles.input, styles.small]} keyboardType="decimal-pad" value={l.packSell} onChangeText={(v) => update(l.key, { packSell: v })} />
                   {packSuggest != null && l.packSell.trim() === "" && (
                     <Pressable onPress={() => update(l.key, { packSell: String(packSuggest) })}>
-                      <Text style={styles.link}>{`Use ${formatCurrency(packSuggest)} (20% profit)`}</Text>
+                      <Text style={styles.link}>{`Use ${formatCurrency(packSuggest)} (${Math.round(DEFAULT_MARGIN * 100)}% profit)`}</Text>
                     </Pressable>
                   )}
                 </View>
@@ -623,17 +643,26 @@ export default function NewPurchase() {
                 <TextInput style={[formStyles.input, styles.small]} keyboardType="decimal-pad" value={l.sell} onChangeText={(v) => update(l.key, { sell: v })} />
                 {suggestedSell != null && l.sell.trim() === "" && (
                   <Pressable onPress={() => update(l.key, { sell: String(suggestedSell) })}>
-                    <Text style={styles.link}>{`Use ${formatCurrency(suggestedSell)} (20% profit)`}</Text>
+                    <Text style={styles.link}>{`Use ${formatCurrency(suggestedSell)} (${Math.round(DEFAULT_MARGIN * 100)}% profit)`}</Text>
                   </Pressable>
                 )}
               </View>
             )}
 
-            {/* Existing product whose cost went up: offer to raise its price too. */}
-            {costRose && canEditPrices && (
+            {/* Existing product: profit at today's price. */}
+            {profitNow && !costRose && profitNow.amount > 0 && (
+              <Text style={[styles.profitLine, { color: theme.colors.success }]}>
+                {`You sell ${isPack ? "a pack" : "it"} for ${formatCurrency(curSell ?? 0)}: profit ${formatCurrency(profitNow.amount)} per ${perLabel} (${profitNow.percent}%)`}
+              </Text>
+            )}
+
+            {/* Existing product whose cost went up, or that now sells at a loss: offer a new price. */}
+            {!!l.product_id && (costRose || (profitNow != null && profitNow.amount <= 0)) && canEditPrices && (
               <View style={styles.priceNote}>
                 <Text style={styles.priceNoteText}>
-                  {`Cost went up from ${formatCurrency(l.lastCost ?? 0)} to ${formatCurrency(cost)}. Selling price is ${formatCurrency(l.sellingPrice ?? 0)}.`}
+                  {costRose
+                    ? `Cost went up from ${formatCurrency(round((l.lastCost ?? 0) * per))} to ${formatCurrency(round(lineCost))} per ${perLabel}. You sell it for ${formatCurrency(curSell ?? 0)}.`
+                    : `You sell it for ${formatCurrency(curSell ?? 0)} per ${perLabel}, which is not more than its cost of ${formatCurrency(round(lineCost))}.`}
                 </Text>
                 {l.newSelling.trim() === "" ? (
                   <View style={{ flexDirection: "row", gap: 16, marginTop: 6 }}>
@@ -642,13 +671,13 @@ export default function NewPurchase() {
                         <Text style={styles.link}>{`Make it ${formatCurrency(suggestedSell)}`}</Text>
                       </Pressable>
                     )}
-                    <Pressable onPress={() => update(l.key, { newSelling: String(l.sellingPrice ?? "") })}>
+                    <Pressable onPress={() => update(l.key, { newSelling: String(curSell ?? "") })}>
                       <Text style={styles.link}>Set my own price</Text>
                     </Pressable>
                   </View>
                 ) : (
                   <View style={[styles.lineRow, { alignItems: "center" }]}>
-                    <Text style={formStyles.label}>New selling price</Text>
+                    <Text style={formStyles.label}>{isPack ? "New price for a full pack" : "New selling price"}</Text>
                     <TextInput
                       style={[formStyles.input, styles.small, { flex: 1 }]}
                       keyboardType="decimal-pad"
@@ -703,7 +732,7 @@ export default function NewPurchase() {
               <Text style={formStyles.muted}>{formatCurrency(lineTotal)}</Text>
             </View>
             {hasDeal && listCost > 0 && Math.abs(real - listCost) > 0.005 && (
-              <Text style={styles.realCost}>{`Real cost per unit: ${formatCurrency(Math.round(real * 100) / 100)}`}</Text>
+              <Text style={styles.realCost}>{`Real cost per ${perLabel}: ${formatCurrency(Math.round(real * per * 100) / 100)}`}</Text>
             )}
           </View>
         );
@@ -802,6 +831,7 @@ const styles = StyleSheet.create({
   nameInput: { flex: 1, marginBottom: 0, marginRight: 12 },
   lineRow: { flexDirection: "row", gap: 12, marginTop: theme.spacing.sm },
   small: { marginBottom: 4 },
+  profitLine: { fontSize: 12, fontWeight: "600", marginTop: 6 },
   priceNote: { backgroundColor: "#FEF3C7", borderRadius: 8, padding: 10, marginTop: 8 },
   priceNoteText: { color: "#92400E", fontSize: 13 },
   deal: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.colors.raised },

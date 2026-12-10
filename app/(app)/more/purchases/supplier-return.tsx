@@ -15,7 +15,18 @@ import { Button } from "../../../../src/components/button";
 import { SearchInput } from "../../../../src/components/search-input";
 
 type Product = { id: string; name: string; unit_type: UnitType; unit: string | null; pack_size: number | null; pack_price: number | null; stock_quantity: number };
-type Line = { product: Product; qty: string; cost: string };
+// Pack items: qty is whole packs plus loose units, and cost is for a full pack.
+type Line = { product: Product; qty: string; loose: string; cost: string };
+
+function packSize(p: Product) {
+  return p.unit_type === "pack" && Number(p.pack_size) > 0 ? Number(p.pack_size) : 1;
+}
+// The line in single units, as the server stores it.
+function units(l: Line) {
+  const size = packSize(l.product);
+  const qty = (parseFloat(l.qty) || 0) * size + (size > 1 ? parseFloat(l.loose) || 0 : 0);
+  return { qty, cost: (parseFloat(l.cost) || 0) / size };
+}
 
 // Damaged or wrong stock going back to the supplier: stock goes out and what
 // you owe them goes down.
@@ -46,14 +57,16 @@ export default function ReturnToSupplier() {
   const matches = search.trim()
     ? products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()) && !lines.some((l) => l.product.id === p.id)).slice(0, 8)
     : [];
-  const total = lines.reduce((s, l) => s + (parseFloat(l.qty) || 0) * (parseFloat(l.cost) || 0), 0);
+  const total = lines.reduce((s, l) => s + units(l).qty * units(l).cost, 0);
 
   async function save() {
     if (!business || !supplier) return;
     if (lines.length === 0) return showAlert("No products", "Add at least one product to return.");
     for (const l of lines) {
-      const q = parseFloat(l.qty);
+      const q = units(l).qty;
       if (!(q > 0)) return showAlert("Quantity", `Enter the quantity of ${l.product.name}.`);
+      if (packSize(l.product) > 1 && q !== Math.floor(q))
+        return showAlert("Quantity", `${l.product.name} is counted in whole packs and pieces.`);
       if (q > l.product.stock_quantity) return showAlert("Quantity", `Only ${formatQuantity(l.product.stock_quantity, l.product)} of ${l.product.name} is in stock.`);
       if (l.cost.trim() === "" || !(parseFloat(l.cost) >= 0)) return showAlert("Cost", `Enter the cost of ${l.product.name}.`);
     }
@@ -61,7 +74,7 @@ export default function ReturnToSupplier() {
     const { error } = await supabase.rpc("create_purchase_return", {
       p_business_id: business.id,
       p_supplier_id: supplier,
-      p_items: lines.map((l) => ({ product_id: l.product.id, quantity: parseFloat(l.qty), unit_cost: parseFloat(l.cost) })),
+      p_items: lines.map((l) => ({ product_id: l.product.id, quantity: units(l).qty, unit_cost: units(l).cost })),
       p_notes: notes.trim() || null,
     });
     setSaving(false);
@@ -80,7 +93,6 @@ export default function ReturnToSupplier() {
 
   return (
     <ScrollView contentContainerStyle={formStyles.container} keyboardShouldPersistTaps="handled">
-      <Text style={formStyles.hint}>Quantities are in single units (pieces, kg, tablets).</Text>
       <SearchInput placeholder="Search products..." value={search} onChangeText={setSearch} />
       {matches.length > 0 && (
         <View style={styles.results}>
@@ -90,7 +102,8 @@ export default function ReturnToSupplier() {
               style={styles.result}
               onPress={() => {
                 const c = costs[p.id];
-                setLines((prev) => [...prev, { product: p, qty: "1", cost: c != null ? String(Math.round(c * 100) / 100) : "" }]);
+                const cost = c != null ? String(Math.round(c * packSize(p) * 100) / 100) : "";
+                setLines((prev) => [...prev, { product: p, qty: "1", loose: "", cost }]);
                 setSearch("");
               }}
             >
@@ -109,22 +122,24 @@ export default function ReturnToSupplier() {
           </View>
           <View style={{ flexDirection: "row", gap: 12, marginTop: 8 }}>
             <View style={{ flex: 1 }}>
-              <Text style={formStyles.label}>Quantity</Text>
-              <TextInput
-                style={formStyles.input}
-                keyboardType="decimal-pad"
-                value={l.qty}
-                onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, qty: v } : x)))}
-              />
+              <Text style={formStyles.label}>{packSize(l.product) > 1 ? "Packs" : "Quantity"}</Text>
+              <TextInput style={formStyles.input} keyboardType="decimal-pad" value={l.qty} onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, qty: v } : x)))} />
             </View>
+            {packSize(l.product) > 1 && (
+              <View style={{ flex: 1 }}>
+                <Text style={formStyles.label}>{`Loose ${l.product.unit || "units"}`}</Text>
+                <TextInput
+                  style={formStyles.input}
+                  keyboardType="number-pad"
+                  placeholder="0"
+                  value={l.loose}
+                  onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, loose: v } : x)))}
+                />
+              </View>
+            )}
             <View style={{ flex: 1 }}>
-              <Text style={formStyles.label}>Cost per unit (Rs.)</Text>
-              <TextInput
-                style={formStyles.input}
-                keyboardType="decimal-pad"
-                value={l.cost}
-                onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, cost: v } : x)))}
-              />
+              <Text style={formStyles.label}>{packSize(l.product) > 1 ? "Cost per pack (Rs.)" : "Cost per unit (Rs.)"}</Text>
+              <TextInput style={formStyles.input} keyboardType="decimal-pad" value={l.cost} onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, cost: v } : x)))} />
             </View>
           </View>
         </View>

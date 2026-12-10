@@ -155,6 +155,8 @@ export default function PurchaseDetail() {
         {items.map((i) => {
           const info = i.products ?? { unit_type: "each" as UnitType, unit: null, pack_size: null, pack_price: null };
           const paidQty = Number(i.quantity) - Number(i.free_quantity);
+          // Pack items show cost for a full pack.
+          const per = info.unit_type === "pack" && Number(info.pack_size) > 0 ? Number(info.pack_size) : 1;
           return (
             <ListRow key={i.id}>
               <View style={{ flex: 1, minWidth: 0 }}>
@@ -162,7 +164,8 @@ export default function PurchaseDetail() {
                 <Text style={listStyles.secondary}>
                   {formatQuantity(paidQty, info)}
                   {Number(i.free_quantity) > 0 ? ` + ${i.free_quantity} free` : ""}
-                  {i.list_unit_cost != null ? ` · bill ${formatCurrency(Number(i.list_unit_cost))}` : ""} · real {formatCurrency(Math.round(Number(i.unit_cost) * 100) / 100)} each
+                  {i.list_unit_cost != null ? ` · bill ${formatCurrency(Math.round(Number(i.list_unit_cost) * per * 100) / 100)}` : ""}
+                  {` · real ${formatCurrency(Math.round(Number(i.unit_cost) * per * 100) / 100)} ${per > 1 ? "per pack" : "each"}`}
                 </Text>
               </View>
               <View style={{ alignItems: "flex-end" }}>

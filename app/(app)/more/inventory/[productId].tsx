@@ -10,6 +10,7 @@ import { SegmentedControl } from "../../../../src/components/segmented-control";
 import { Button } from "../../../../src/components/button";
 import { formatQuantity, UnitType } from "../../../../src/lib/units";
 import { can } from "../../../../src/lib/permissions";
+import { formatCurrency } from "../../../../src/lib/currency";
 import { theme } from "../../../../src/lib/theme";
 
 type Transaction = {
@@ -84,6 +85,14 @@ export default function StockCount() {
     }, [loadProduct, loadTransactions]),
   );
 
+  // Pack items: show what a full pack costs, with the single-unit cost after it.
+  const costText = (c: number) => {
+    const per = unitLabel ?? "unit";
+    if (unitType === "pack" && packSize)
+      return `${formatCurrency(Math.round(c * packSize * 100) / 100)} per pack (${formatCurrency(Math.round(c * 100) / 100)} per ${per})`;
+    return `${formatCurrency(Math.round(c * 100) / 100)} per ${unitType === "each" ? "piece" : per}`;
+  };
+
   const countedNum = counted.trim() === "" ? NaN : parseFloat(counted);
   const diff = isNaN(countedNum) ? 0 : countedNum - currentStock;
   const reasons = diff < 0 ? LESS_REASONS : diff > 0 ? MORE_REASONS : [];
@@ -142,7 +151,7 @@ export default function StockCount() {
       <Text style={styles.title}>{productName}</Text>
       <Text style={styles.currentStock}>
         In the app: {fmt(currentStock)}
-        {cost != null ? ` · Avg. cost Rs. ${cost.toFixed(2)} / ${unitLabel ?? "unit"}` : ""}
+        {cost != null ? ` · Avg. cost ${costText(cost)}` : ""}
       </Text>
 
       <Text style={styles.label}>How many are on the shelf?</Text>
@@ -172,7 +181,7 @@ export default function StockCount() {
             <Text style={styles.hint}>Only the number is fixed. No loss is recorded.</Text>
           )}
           {newCost != null && (
-            <Text style={styles.hint}>{`Nothing more was paid, so the cost per piece becomes Rs. ${newCost.toFixed(2)}.`}</Text>
+            <Text style={styles.hint}>{`Nothing more was paid, so the cost becomes ${costText(newCost)}.`}</Text>
           )}
         </>
       )}

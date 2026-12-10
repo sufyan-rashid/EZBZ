@@ -8,6 +8,7 @@ import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useNetwork } from "../../../src/hooks/useNetwork";
 import { can } from "../../../src/lib/permissions";
+import { PriceFields } from "../../../src/components/price-fields";
 import { SegmentedControl } from "../../../src/components/segmented-control";
 import { Button } from "../../../src/components/button";
 import { UnitType, WEIGHT_UNIT_OPTIONS } from "../../../src/lib/units";
@@ -174,13 +175,6 @@ export default function NewProduct() {
             value={weightUnit}
             onChange={setWeightUnit}
           />
-          <TextInput
-            style={styles.input}
-            placeholder={`Price per ${weightUnit} (Rs.) *`}
-            keyboardType="decimal-pad"
-            value={sellingPrice}
-            onChangeText={setSellingPrice}
-          />
         </>
       )}
 
@@ -199,46 +193,21 @@ export default function NewProduct() {
             value={packSize}
             onChangeText={setPackSize}
           />
-          <TextInput
-            style={styles.input}
-            placeholder="Price for a full pack (Rs.) *"
-            keyboardType="decimal-pad"
-            value={packPrice}
-            onChangeText={setPackPrice}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder={`Price per single ${packUnitLabel.trim() || "unit"} (Rs.) *`}
-            keyboardType="decimal-pad"
-            value={sellingPrice}
-            onChangeText={setSellingPrice}
-          />
         </>
       )}
 
-      {unitType === "each" && (
-        <TextInput
-          style={styles.input}
-          placeholder="Selling Price (Rs.) *"
-          keyboardType="decimal-pad"
-          value={sellingPrice}
-          onChangeText={setSellingPrice}
-        />
-      )}
-
-      <TextInput
-        style={styles.input}
-        placeholder={unitType === "pack" ? "Cost Price per Pack (Rs.) *" : "Cost Price (Rs.) *"}
-        keyboardType="decimal-pad"
-        value={costPrice}
-        onChangeText={setCostPrice}
+      <PriceFields
+        unitType={unitType}
+        unitLabel={unitType === "weight" ? weightUnit : unitType === "pack" ? packUnitLabel : null}
+        packSize={parseFloat(packSize) || null}
+        cost={costPrice}
+        onCost={setCostPrice}
+        costVisible
+        packPrice={packPrice}
+        onPackPrice={setPackPrice}
+        sellingPrice={sellingPrice}
+        onSellingPrice={setSellingPrice}
       />
-      {unitType === "pack" && (
-        <Text style={styles.hint}>
-          What a full pack costs you — not the per-unit cost. Profit is worked out per base unit
-          automatically, whether it&apos;s sold as a whole pack or broken into loose units.
-        </Text>
-      )}
       <TextInput
         style={styles.input}
         placeholder={
