@@ -59,7 +59,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "deploy:web": "expo export --platform web && node scripts/fix-vercel-assets.js && node -e \"const fs=require('fs');fs.mkdirSync('dist/.vercel',{recursive:true});fs.copyFileSync('.vercel/project.json','dist/.vercel/project.json');fs.copyFileSync('vercel.json','dist/vercel.json')\" && cd dist && vercel --prod --scope ezbz3"
+    "deploy:web": "expo export --platform web && node scripts/fix-vercel-assets.js && node -e \"const fs=require('fs');fs.mkdirSync('dist/.vercel',{recursive:true});fs.copyFileSync('.vercel/project.json','dist/.vercel/project.json');fs.copyFileSync('vercel.json','dist/vercel.json')\" && node scripts/vercel-deploy.js"
   },
   "private": true
 }
