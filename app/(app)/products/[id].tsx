@@ -12,6 +12,7 @@ import { can } from "../../../src/lib/permissions";
 import { formatQuantity, UnitType } from "../../../src/lib/units";
 import { Button } from "../../../src/components/button";
 import { theme } from "../../../src/lib/theme";
+import { ExtraBarcodes } from "../../../src/components/extra-barcodes";
 import { BarcodeField } from "../../../src/components/barcode-scanner";
 
 type Category = { id: string; name: string };
@@ -189,6 +190,7 @@ export default function EditProduct() {
         editable={canEdit}
       />
       <BarcodeField value={sku} onChangeText={setSku} editable={canEdit} />
+      <ExtraBarcodes productId={id as string} editable={canEdit} />
 
       <Text style={styles.label}>Category</Text>
       <View style={styles.pickerWrapper}>

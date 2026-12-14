@@ -1016,4 +1016,18 @@ export const STRINGS: Record<string, [string, string]> = {
   "Price not changed": ["قیمت نہیں بدلی", "Qeemat nahi badli"],
   "· real {n} per pack": ["· اصل {n} فی پیکٹ", "· asal {n} per pack"],
   "· real {n} each": ["· اصل {n} فی عدد", "· asal {n} har ek"],
+  // Extra barcodes
+  "Add to a product": ["کسی پروڈکٹ میں جوڑیں", "Kisi product mein jorein"],
+  "No product has this barcode yet. If it is another box of something you already sell, add it to that product.": ["یہ بارکوڈ ابھی کسی پروڈکٹ کا نہیں۔ اگر یہ کسی ایسی چیز کا دوسرا ڈبہ ہے جو آپ پہلے سے بیچتے ہیں تو اسے اسی پروڈکٹ میں جوڑ دیں۔", "Yeh barcode abhi kisi product ka nahi. Agar yeh kisi aisi cheez ka doosra dabba hai jo aap pehle se bechte hain to ise usi product mein jor dein."],
+  "Which product is barcode {n}?": ["بارکوڈ {n} کس پروڈکٹ کا ہے؟", "Barcode {n} kis product ka hai?"],
+  "Add here": ["یہاں جوڑیں", "Yahan jorein"],
+  "Next time this barcode is scanned, that product is added straight away.": ["اگلی بار یہ بارکوڈ اسکین ہوتے ہی وہی پروڈکٹ آ جائے گی۔", "Agli baar yeh barcode scan hote hi wahi product aa jayega."],
+  "Barcode not added": ["بارکوڈ نہیں جڑا", "Barcode nahi jura"],
+  "Other box barcodes": ["دوسرے ڈبوں کے بارکوڈ", "Doosre dabbon ke barcode"],
+  "Same item in a box with a different barcode? Add it here.": ["وہی چیز کسی ڈبے میں الگ بارکوڈ کے ساتھ؟ یہاں جوڑیں۔", "Wahi cheez kisi dabbe mein alag barcode ke saath? Yahan jorein."],
+  "+ Add another barcode": ["+ ایک اور بارکوڈ", "+ Aur barcode"],
+  "Remove barcode?": ["بارکوڈ ہٹائیں؟", "Barcode hatayein?"],
+  "Scanning {n} will no longer find this product.": ["{n} اسکین کرنے پر یہ پروڈکٹ اب نہیں ملے گی۔", "{n} scan karne par yeh product ab nahi milega."],
+  "Barcode": ["بارکوڈ", "Barcode"],
+  "Scan or type a barcode.": ["بارکوڈ اسکین کریں یا لکھیں۔", "Barcode scan karein ya likhein."],
 };

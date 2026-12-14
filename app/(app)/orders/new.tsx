@@ -95,6 +95,7 @@ export default function NewOrder() {
   const { refresh: refreshOfflineSync } = useOfflineSync();
   const router = useRouter();
   const canAddProduct = can(permissions, "products", "add");
+  const canEditProducts = can(permissions, "products", "edit");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerId, setCustomerId] = useState<string>("");
   const [newCustomerName, setNewCustomerName] = useState("");
@@ -107,6 +108,12 @@ export default function NewOrder() {
   const [newProductCost, setNewProductCost] = useState("");
   const [newProductQty, setNewProductQty] = useState("1");
   const [newProductSku, setNewProductSku] = useState("");
+  // Extra barcodes (other boxes of the same item): code (lower case) → product id.
+  const [extraCodes, setExtraCodes] = useState<Record<string, string>>({});
+  // An unknown barcode being linked to an existing product.
+  const [linkCode, setLinkCode] = useState<string | null>(null);
+  const [linkSearch, setLinkSearch] = useState("");
+  const [linking, setLinking] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -298,10 +305,38 @@ export default function NewOrder() {
       if (error) console.log("Error fetching products:", (error as any)?.message ?? error);
       setProducts((data as Product[] | null) ?? []);
     });
+    cachedRead(`sale_barcodes_${business.id}`, () =>
+      supabase.from("product_barcodes").select("code, product_id").eq("business_id", business.id),
+    ).then(({ data }) => {
+      const rows = (data as { code: string; product_id: string }[] | null) ?? [];
+      setExtraCodes(Object.fromEntries(rows.map((r) => [r.code.trim().toLowerCase(), r.product_id])));
+    });
   }, [business?.id]);
 
+  // The product with this barcode: its main one or any extra box barcode.
+  function findByCode(code: string): Product | undefined {
+    const q = code.trim().toLowerCase();
+    if (!q) return undefined;
+    return products.find((p) => (p.sku ?? "").trim().toLowerCase() === q) ?? products.find((p) => p.id === extraCodes[q]);
+  }
+
+  async function linkBarcode(p: Product) {
+    if (!linkCode) return;
+    setLinking(true);
+    const { error } = await supabase.rpc("add_product_barcode", { p_product_id: p.id, p_code: linkCode });
+    setLinking(false);
+    if (error) return showAlert("Barcode not added", error.message);
+    setExtraCodes((prev) => ({ ...prev, [linkCode.trim().toLowerCase()]: p.id }));
+    setLinkCode(null);
+    setLinkSearch("");
+    addToCart(p);
+  }
+
   const filteredProducts = products.filter(
-    (p) => p.name.toLowerCase().includes(search.toLowerCase()) || (!!p.sku && p.sku.toLowerCase() === search.trim().toLowerCase()),
+    (p) =>
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      (!!p.sku && p.sku.toLowerCase() === search.trim().toLowerCase()) ||
+      extraCodes[search.trim().toLowerCase()] === p.id,
   );
 
   function addToCart(p: Product) {
@@ -447,8 +482,7 @@ export default function NewOrder() {
   // A scanned barcode (camera or a USB/Bluetooth scanner): add the product
   // that has it, or offer to create one with the barcode filled in.
   function handleBarcode(code: string): ScanResult {
-    const q = code.trim().toLowerCase();
-    const match = products.find((p) => (p.sku ?? "").trim().toLowerCase() === q);
+    const match = findByCode(code);
     if (match) {
       // Same step addToCart takes, so the screen can say how many are now in the cart.
       const step = match.unit_type === "pack" ? (match.pack_size ?? 1) : 1;
@@ -459,9 +493,24 @@ export default function NewOrder() {
     }
     setScanning(false);
     setSearch("");
-    if (canAddProduct) {
+    const startNew = () => {
       setNewProductSku(code.trim());
       setAddingProduct(true);
+    };
+    if (canEditProducts && products.length > 0) {
+      // Often it is just another box of something already in the shop.
+      const buttons = [
+        { text: "Add to a product", onPress: () => setLinkCode(code.trim()) },
+        ...(canAddProduct ? [{ text: "New product", onPress: startNew }] : []),
+        { text: "Cancel", style: "cancel" as const },
+      ];
+      showAlert(
+        "New barcode",
+        "No product has this barcode yet. If it is another box of something you already sell, add it to that product.",
+        buttons,
+      );
+    } else if (canAddProduct) {
+      startNew();
       showAlert("New barcode", "No product has this barcode yet. Enter its name and price to add it.");
     } else {
       showAlert("Not found", "No product has this barcode.");
@@ -942,6 +991,38 @@ export default function NewOrder() {
           </Pressable>
         )}
       </View>
+      {linkCode && (
+        <View style={styles.newCustomerBox}>
+          <Text style={styles.linkTitle}>{`Which product is barcode ${linkCode}?`}</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Search products..."
+            value={linkSearch}
+            onChangeText={setLinkSearch}
+            autoFocus
+          />
+          {products
+            .filter((p) => p.name.toLowerCase().includes(linkSearch.trim().toLowerCase()))
+            .slice(0, 8)
+            .map((p) => (
+              <Pressable key={p.id} style={styles.linkRow} disabled={linking} onPress={() => linkBarcode(p)}>
+                <Text style={{ color: theme.colors.text, flex: 1 }}>{p.name}</Text>
+                <Text style={styles.linkAction}>Add here</Text>
+              </Pressable>
+            ))}
+          <Button
+            title="Cancel"
+            size="sm"
+            variant="ghost"
+            onPress={() => {
+              setLinkCode(null);
+              setLinkSearch("");
+            }}
+            style={{ marginTop: theme.spacing.sm }}
+          />
+          <Text style={styles.newProductHint}>Next time this barcode is scanned, that product is added straight away.</Text>
+        </View>
+      )}
       {addingProduct ? (
         <View style={styles.newCustomerBox}>
           <TextInput
@@ -1016,7 +1097,7 @@ export default function NewOrder() {
                 // to create the product.
                 const q = search.trim().toLowerCase();
                 if (!q) return;
-                const exact = products.find((p) => (p.sku ?? "").trim().toLowerCase() === q);
+                const exact = findByCode(q);
                 if (exact) {
                   addToCart(exact);
                   setSearch("");
@@ -1314,6 +1395,15 @@ export default function NewOrder() {
 }
 
 const styles = StyleSheet.create({
+  linkTitle: { fontWeight: "700", color: theme.colors.text, marginBottom: theme.spacing.sm },
+  linkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  linkAction: { color: theme.colors.primary, fontWeight: "600" },
   savedCard: { backgroundColor: "#DCFCE7", borderRadius: 12, padding: 14, marginBottom: theme.spacing.md },
   savedTitle: { color: "#15803D", fontWeight: "600", fontSize: 15 },
   savedSub: { color: "#15803D", marginTop: 2 },
