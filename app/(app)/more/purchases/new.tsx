@@ -11,6 +11,7 @@ import { DEFAULT_MARGIN, profitOf, suggestPrice } from "../../../../src/lib/pric
 import { formatCurrency } from "../../../../src/lib/currency";
 import { fetchProductCosts } from "../../../../src/lib/productCosts";
 import { UnitType, WEIGHT_UNIT_OPTIONS } from "../../../../src/lib/units";
+import { expiryLabel, parseExpiry } from "../../../../src/lib/expiry";
 import { formStyles } from "../../../../src/lib/formStyles";
 import { theme } from "../../../../src/lib/theme";
 import { Button } from "../../../../src/components/button";
@@ -55,7 +56,16 @@ type Line = {
   discType: "flat" | "percentage";
   discValue: string;
   showDeal: boolean;
+  // Medicines (when the shop tracks expiry): batch number and expiry as typed.
+  batchNo: string;
+  expiry: string;
 };
+
+// Batch and expiry for create_purchase, when an expiry was entered.
+function batchOf(l: Line): { batch_no?: string | null; expiry_date?: string } {
+  const expiry = l.expiry.trim() ? parseExpiry(l.expiry) : null;
+  return expiry ? { batch_no: l.batchNo.trim() || null, expiry_date: expiry } : {};
+}
 
 const METHODS = [
   { label: "Cash", value: "cash" },
@@ -97,6 +107,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 export default function NewPurchase() {
   const { business, permissions } = useBusiness();
+  const trackExpiry = !!business?.track_expiry;
   const { isConnected } = useNetwork();
   const router = useRouter();
   const canAddProducts = can(permissions, "products", "add");
@@ -185,6 +196,8 @@ export default function NewPurchase() {
             discType: "flat",
             discValue: "",
             showDeal: false,
+            batchNo: "",
+            expiry: "",
           });
         }
         setLines(next);
@@ -243,6 +256,8 @@ export default function NewPurchase() {
         discType: "flat",
         discValue: "",
         showDeal: false,
+        batchNo: "",
+        expiry: "",
       },
     ]);
     setSearch("");
@@ -271,6 +286,8 @@ export default function NewPurchase() {
         discType: "flat",
         discValue: "",
         showDeal: false,
+        batchNo: "",
+        expiry: "",
       },
     ]);
     setSearch("");
@@ -320,6 +337,10 @@ export default function NewPurchase() {
       const free = num(l.free) || 0;
       if (free < 0 || (l.unit_type !== "weight" && free !== Math.floor(free)))
         return showAlert("Free quantity", `Check the free quantity of ${l.name}.`);
+      if (trackExpiry && l.expiry.trim() && !parseExpiry(l.expiry))
+        return showAlert("Expiry", `Check the expiry date of ${l.name}. Write it like 06/27 or 06/2027.`);
+      if (trackExpiry && l.batchNo.trim() && !l.expiry.trim())
+        return showAlert("Expiry", `Enter the expiry date of ${l.name}'s batch.`);
       const d = num(l.discValue) || 0;
       if (d < 0 || (l.discType === "percentage" ? d > 100 : d > lineNet({ ...l, discValue: "0" }).gross))
         return showAlert("Discount", `Check the discount on ${l.name}.`);
@@ -344,6 +365,7 @@ export default function NewPurchase() {
               free_quantity: num(l.free) || 0,
               discount_type: l.discType,
               discount_value: num(l.discValue) || 0,
+              ...batchOf(l),
               ...(l.unit_type !== "pack" && l.newSelling.trim() !== "" && num(l.newSelling) >= 0
                 ? { new_selling_price: num(l.newSelling) }
                 : {}),
@@ -361,6 +383,7 @@ export default function NewPurchase() {
               free_quantity: num(l.free) || 0,
               discount_type: l.discType,
               discount_value: num(l.discValue) || 0,
+              ...batchOf(l),
             },
       ),
       p_amount_paid: round(paidNum),
@@ -692,6 +715,36 @@ export default function NewPurchase() {
               </View>
             )}
 
+            {trackExpiry && (
+              <View style={styles.lineRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={formStyles.label}>Batch no.</Text>
+                  <TextInput
+                    style={[formStyles.input, styles.small]}
+                    placeholder="Optional"
+                    autoCapitalize="characters"
+                    value={l.batchNo}
+                    onChangeText={(v) => update(l.key, { batchNo: v })}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={formStyles.label}>Expiry (month/year)</Text>
+                  <TextInput
+                    style={[formStyles.input, styles.small]}
+                    placeholder="06/27"
+                    keyboardType="numbers-and-punctuation"
+                    value={l.expiry}
+                    onChangeText={(v) => update(l.key, { expiry: v })}
+                  />
+                  {l.expiry.trim() !== "" && (
+                    <Text style={[styles.expiryHint, parseExpiry(l.expiry) ? null : { color: theme.colors.error }]}>
+                      {parseExpiry(l.expiry) ? expiryLabel(parseExpiry(l.expiry)!) : "Write it like 06/27"}
+                    </Text>
+                  )}
+                </View>
+              </View>
+            )}
+
             {/* Supplier's deal on this line */}
             {l.showDeal ? (
               <View style={styles.deal}>
@@ -836,4 +889,5 @@ const styles = StyleSheet.create({
   priceNoteText: { color: "#92400E", fontSize: 13 },
   deal: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.colors.raised },
   realCost: { color: theme.colors.success, fontSize: 13, marginTop: 4 },
+  expiryHint: { color: theme.colors.muted, fontSize: 12, marginTop: -2 },
 });

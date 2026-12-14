@@ -15,6 +15,7 @@ export default function MoreLayout() {
       <Stack.Screen name="index" options={{ title: t("More"), headerShown: false }} />
       <Stack.Screen name="inventory/index" options={{ title: t("Inventory") }} />
       <Stack.Screen name="inventory/[productId]" options={{ title: t("Count stock") }} />
+      <Stack.Screen name="expiry" options={{ title: t("Expiry dates") }} />
       <Stack.Screen name="expenses/index" options={{ title: t("Expenses") }} />
       <Stack.Screen name="expenses/new" options={{ title: t("Add Expense") }} />
       <Stack.Screen name="expenses/[id]" options={{ title: t("Edit Expense") }} />

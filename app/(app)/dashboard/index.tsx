@@ -12,6 +12,7 @@ import { can } from "../../../src/lib/permissions";
 import { formatCurrency } from "../../../src/lib/currency";
 import { PAYMENT_METHOD_LABELS } from "../../../src/lib/invoice";
 import { theme } from "../../../src/lib/theme";
+import { daysLeft, type BatchRow } from "../../../src/lib/expiry";
 import { monoFont, tabularNums } from "../../../src/lib/fonts";
 import { useIsDesktop } from "../../../src/hooks/useIsDesktop";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -78,6 +79,8 @@ export default function Dashboard() {
   const [chartData, setChartData] = useState<ChartDay[]>([]);
   const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
   const [lowStockCount, setLowStockCount] = useState(0);
+  // Medicine batches still in stock that expire within the shop's alert time.
+  const [expiring, setExpiring] = useState({ soon: 0, expired: 0 });
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
   const [noReceiptToday, setNoReceiptToday] = useState({ count: 0, amount: 0 });
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -133,6 +136,18 @@ export default function Dashboard() {
     setLowStockCount(allLowStock.length);
     setLowStock(allLowStock.slice(0, 5));
 
+    if (business.track_expiry) {
+      const { data: batches } = await supabase.rpc("get_batch_stock", { p_business_id: business.id });
+      const live = ((batches as BatchRow[] | null) ?? []).filter((b) => Number(b.remaining) > 0);
+      const alertDays = business.expiry_alert_days ?? 180;
+      setExpiring({
+        expired: live.filter((b) => daysLeft(b.expiry_date) < 0).length,
+        soon: live.filter((b) => daysLeft(b.expiry_date) >= 0 && daysLeft(b.expiry_date) <= alertDays).length,
+      });
+    } else {
+      setExpiring({ soon: 0, expired: 0 });
+    }
+
     const { data: recentData, error: recentError } = await supabase
       .from("orders")
       .select("id, order_number, status, total, customers(name)")
@@ -171,7 +186,7 @@ export default function Dashboard() {
       const rows = (noReceipt as { no_receipt_amount: number }[] | null) ?? [];
       setNoReceiptToday({ count: rows.length, amount: rows.reduce((s, r) => s + Number(r.no_receipt_amount), 0) });
     }
-  }, [business?.id, chartDays]);
+  }, [business?.id, business?.track_expiry, business?.expiry_alert_days, chartDays]);
 
   useFocusEffect(
     useCallback(() => {
@@ -326,6 +341,24 @@ export default function Dashboard() {
           text={`You owe suppliers ${formatCurrency(owedToSuppliers)}`}
           action="View"
           onPress={() => go("/(app)/more/purchases")}
+        />
+      )}
+      {expiring.expired > 0 && (
+        <Notice
+          icon="warning-outline"
+          color={theme.colors.error}
+          text={`${expiring.expired} batches have expired. Don't sell them.`}
+          action="View"
+          onPress={() => router.push("/(app)/more/expiry" as any)}
+        />
+      )}
+      {expiring.soon > 0 && (
+        <Notice
+          icon="time-outline"
+          color={theme.colors.warning}
+          text={`${expiring.soon} batches expire soon. Sell them first.`}
+          action="View"
+          onPress={() => router.push("/(app)/more/expiry" as any)}
         />
       )}
       {lowStockCount > 0 && (

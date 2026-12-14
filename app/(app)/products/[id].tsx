@@ -12,6 +12,7 @@ import { can } from "../../../src/lib/permissions";
 import { formatQuantity, UnitType } from "../../../src/lib/units";
 import { Button } from "../../../src/components/button";
 import { theme } from "../../../src/lib/theme";
+import { ProductBatches } from "../../../src/components/product-batches";
 import { ExtraBarcodes } from "../../../src/components/extra-barcodes";
 import { BarcodeField } from "../../../src/components/barcode-scanner";
 
@@ -239,6 +240,15 @@ export default function EditProduct() {
         />
       ) : (
         <Text style={styles.stockHint}>Only someone with Inventory access can change stock levels.</Text>
+      )}
+      {business?.track_expiry && (
+        <ProductBatches
+          businessId={business.id}
+          productId={id as string}
+          info={{ unit_type: unitType, unit: unitLabel, pack_size: packSize, pack_price: null }}
+          alertDays={business.expiry_alert_days ?? 180}
+          editable={canEdit}
+        />
       )}
 
       <TextInput

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { View, Image, ScrollView, StyleSheet } from "react-native";
+import { View, Image, ScrollView, StyleSheet, Switch } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
 import * as ImagePicker from "expo-image-picker";
 import { supabase } from "../../../../src/lib/supabase";
@@ -28,6 +28,11 @@ export default function BusinessSettings() {
   const [receiptShowLogo, setReceiptShowLogo] = useState(true);
   const [receiptWidth, setReceiptWidth] = useState<58 | 80>(80);
   const [savingReceipt, setSavingReceipt] = useState(false);
+  const [discType, setDiscType] = useState<"percentage" | "flat">("percentage");
+  const [discValue, setDiscValue] = useState("");
+  const [trackExpiry, setTrackExpiry] = useState(false);
+  const [alertMonths, setAlertMonths] = useState("6");
+  const [savingShop, setSavingShop] = useState(false);
 
   useEffect(() => {
     if (business) {
@@ -38,8 +43,41 @@ export default function BusinessSettings() {
       setReceiptFooter(business.receipt_footer ?? "");
       setReceiptShowLogo(business.receipt_show_logo ?? true);
       setReceiptWidth(business.receipt_width === 58 ? 58 : 80);
+      setDiscType(business.default_discount_type === "flat" ? "flat" : "percentage");
+      setDiscValue(Number(business.default_discount_value) > 0 ? String(Number(business.default_discount_value)) : "");
+      setTrackExpiry(!!business.track_expiry);
+      setAlertMonths(String(Math.max(1, Math.round((business.expiry_alert_days ?? 180) / 30))));
     }
   }, [business]);
+
+  async function saveShopRules() {
+    if (!business) return;
+    const value = discValue.trim() ? Number(discValue) : 0;
+    if (!Number.isFinite(value) || value < 0) return showAlert("Discount", "Enter a discount of 0 or more.");
+    if (discType === "percentage" && value > 100) return showAlert("Discount", "A discount can't be more than 100%.");
+    const months = Number(alertMonths);
+    if (!Number.isInteger(months) || months < 1 || months > 36) {
+      return showAlert("Expiry alert", "Enter between 1 and 36 months.");
+    }
+    setSavingShop(true);
+    const { data, error } = await supabase
+      .from("businesses")
+      .update({
+        default_discount_type: discType,
+        default_discount_value: value,
+        track_expiry: trackExpiry,
+        expiry_alert_days: months * 30,
+      })
+      .eq("id", business.id)
+      .select("id");
+    setSavingShop(false);
+    if (error) return showAlert("Error", error.message);
+    if (!data?.length) {
+      return showAlert("Not saved", "Business info can't be changed right now — check the subscription is active and that you have Business Settings access.");
+    }
+    showAlert("Saved", "Shop settings updated.");
+    refreshBusiness();
+  }
 
   async function handleSaveBusiness() {
     if (!bizName.trim()) return showAlert("Missing info", "Business name is required.");
@@ -212,6 +250,54 @@ export default function BusinessSettings() {
         )}
       </View>
 
+      <Text style={styles.sectionTitle}>Sales and medicines</Text>
+      <View style={styles.card}>
+        <Text style={styles.fieldTitle}>Discount on every sale</Text>
+        <Text style={styles.fieldHint}>
+          Put on every new sale by itself, for all staff. It can still be changed or removed on a sale. Leave empty for no discount.
+        </Text>
+        <SegmentedControl
+          options={[
+            { label: "%", value: "percentage" },
+            { label: "Rs", value: "flat" },
+          ]}
+          value={discType}
+          onChange={(v) => canEditSettings && setDiscType(v)}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder={discType === "percentage" ? "e.g. 10" : "e.g. 50"}
+          keyboardType="decimal-pad"
+          value={discValue}
+          onChangeText={setDiscValue}
+          editable={canEditSettings}
+        />
+
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.fieldTitle}>Batch and expiry dates</Text>
+            <Text style={styles.fieldHint}>For medicines: enter the batch and expiry when stock comes in, and get warned before it expires.</Text>
+          </View>
+          <Switch value={trackExpiry} onValueChange={setTrackExpiry} disabled={!canEditSettings} />
+        </View>
+        {trackExpiry && (
+          <>
+            <Text style={styles.fieldTitle}>Warn me this many months before expiry</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="6"
+              keyboardType="number-pad"
+              value={alertMonths}
+              onChangeText={setAlertMonths}
+              editable={canEditSettings}
+            />
+          </>
+        )}
+        {canEditSettings && (
+          <Button title={savingShop ? "Saving..." : "Save"} onPress={saveShopRules} loading={savingShop} />
+        )}
+      </View>
+
       <Text style={styles.sectionTitle}>Subscription</Text>
       <View style={styles.card}>
         <Row label="Plan" value="Monthly" />
@@ -267,6 +353,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: theme.spacing.xs },
   rowLabel: { color: theme.colors.muted },
   rowValue: { color: theme.colors.text, fontWeight: "600", textTransform: "capitalize" },
+  fieldTitle: { color: theme.colors.text, fontWeight: "600", marginBottom: 4 },
+  fieldHint: { color: theme.colors.muted, fontSize: 12, marginBottom: 8 },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing.md, marginBottom: theme.spacing.md },
   logoRow: { flexDirection: "row", alignItems: "center", marginBottom: theme.spacing.md },
   logoPreview: { width: 56, height: 56, borderRadius: theme.radius.md, marginRight: theme.spacing.md, backgroundColor: theme.colors.background },
   logoPlaceholder: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.border },

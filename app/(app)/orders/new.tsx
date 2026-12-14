@@ -90,6 +90,10 @@ export default function NewOrder() {
   const [customerAdvances, setCustomerAdvances] = useState<Record<string, number>>({});
   const [priceText, setPriceText] = useState<Record<string, string>>({});
   const firstAllowedDiscount = discountOptions[0]?.value;
+  // The shop's own discount, put on every new sale. Every member may give it
+  // (or less of the same kind), even one who may not give discounts.
+  const shopDiscountType: "flat" | "percentage" = business?.default_discount_type === "flat" ? "flat" : "percentage";
+  const shopDiscountValue = Number(business?.default_discount_value) || 0;
   const { isConnected } = useNetwork();
   const isDesktop = useIsDesktop();
   const { refresh: refreshOfflineSync } = useOfflineSync();
@@ -210,6 +214,17 @@ export default function NewOrder() {
     setNotes(h.notes);
     saveHeld(held.filter((x) => x.id !== h.id));
     setShowHeld(false);
+  }
+
+  // Once the business is known, start with its discount (a restored draft
+  // still wins, as it loads after this).
+  const [shopDiscountFor, setShopDiscountFor] = useState<string | null>(null);
+  if (business && shopDiscountFor !== business.id) {
+    setShopDiscountFor(business.id);
+    if (shopDiscountValue > 0) {
+      setDiscountType(shopDiscountType);
+      setDiscountValue(String(shopDiscountValue));
+    }
   }
 
   useEffect(() => {
@@ -520,8 +535,10 @@ export default function NewOrder() {
 
   const validCart = cart.filter((c) => c.quantity > 0);
   const subtotal = validCart.reduce((sum, c) => sum + cartItemSubtotal(c), 0);
-  const discountNum = parseFloat(discountValue) || 0;
+  const discountTyped = parseFloat(discountValue) || 0;
+  const discountNum = discountType === "flat" ? Math.min(discountTyped, subtotal) : discountTyped;
   const discountAmount = discountType === "percentage" ? (subtotal * discountNum) / 100 : discountNum;
+  const isShopDiscount = shopDiscountValue > 0 && discountType === shopDiscountType && discountNum <= shopDiscountValue;
   const total = Math.max(0, subtotal - discountAmount);
 
   useEffect(() => {
@@ -547,8 +564,8 @@ export default function NewOrder() {
     setCustomerId("");
     setNewCustomerName("");
     setNewCustomerPhone("");
-    setDiscountType(firstAllowedDiscount ?? "flat");
-    setDiscountValue("0");
+    setDiscountType(shopDiscountValue > 0 ? shopDiscountType : (firstAllowedDiscount ?? "flat"));
+    setDiscountValue(shopDiscountValue > 0 ? String(shopDiscountValue) : "0");
     setPaymentMethod("cash");
     setAmountPaid("0");
     setAmountPaidTouched(false);
@@ -608,7 +625,7 @@ export default function NewOrder() {
     }
 
     if (discountNum < 0) return showAlert("Discount", "A discount can't be less than 0.");
-    if (discountNum > 0) {
+    if (discountNum > 0 && !isShopDiscount) {
       if (discountType === "percentage") {
         if (!salesRules.discount_percent) return showAlert("Discount", "You are not allowed to give a percentage discount.");
         if (discountNum > 100) return showAlert("Discount", "A discount can't be more than 100%.");
@@ -1273,8 +1290,15 @@ export default function NewOrder() {
               <Text style={styles.summaryValue}>{formatCurrency(subtotal)}</Text>
             </View>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Discount</Text>
-              <Text style={styles.summaryValue}>{`- ${formatCurrency(discountAmount)}`}</Text>
+              <Text style={styles.summaryLabel}>
+                {discountType === "percentage" ? `Discount (${discountNum}%)` : "Discount"}
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <Pressable onPress={() => setDiscountValue("0")} hitSlop={8} accessibilityLabel="Remove discount">
+                  <Text style={styles.removeDiscount}>Remove</Text>
+                </Pressable>
+                <Text style={styles.summaryValue}>{`- ${formatCurrency(discountAmount)}`}</Text>
+              </View>
             </View>
           </>
         )}
@@ -1395,6 +1419,7 @@ export default function NewOrder() {
 }
 
 const styles = StyleSheet.create({
+  removeDiscount: { color: theme.colors.error, fontSize: 12, fontWeight: "600" },
   linkTitle: { fontWeight: "700", color: theme.colors.text, marginBottom: theme.spacing.sm },
   linkRow: {
     flexDirection: "row",

@@ -28,6 +28,12 @@ type Business = {
   receipt_footer?: string | null;
   receipt_show_logo?: boolean | null;
   receipt_width?: number | null;
+  // Put on every new sale; 0 means none.
+  default_discount_type?: "flat" | "percentage" | null;
+  default_discount_value?: number | null;
+  // Medicine batches and expiry dates, and how many days ahead to warn.
+  track_expiry?: boolean | null;
+  expiry_alert_days?: number | null;
 };
 export type Permissions = GranularPermissions;
 export type Membership = {
@@ -89,7 +95,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
       supabase
         .from("business_members")
         .select(
-          "id, role, permissions, created_at, business:businesses(id, name, category, phone, address, currency, logo_url, receipt_footer, receipt_show_logo, receipt_width)",
+          "id, role, permissions, created_at, business:businesses(id, name, category, phone, address, currency, logo_url, receipt_footer, receipt_show_logo, receipt_width, default_discount_type, default_discount_value, track_expiry, expiry_alert_days)",
         )
         .eq("user_id", session.user.id)
         .order("created_at"),
