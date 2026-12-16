@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { can } from "../../../src/lib/permissions";
@@ -13,7 +14,8 @@ import { LanguagePicker } from "../../../src/components/language-picker";
 export default function More() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { business, permissions, memberships } = useBusiness();
+  const { business, permissions, memberships, role } = useBusiness();
+  const { hasModule } = useSubscription();
   const { pendingOrderCount, pendingReturnCount, pendingCustomerCount, pendingPaymentCount } = useOfflineSync();
   const pendingTotal = pendingOrderCount + pendingReturnCount + pendingCustomerCount + pendingPaymentCount;
 
@@ -28,17 +30,22 @@ export default function More() {
     {
       title: "Daily work",
       items: [
-        { name: "Purchases & Suppliers", route: "/(app)/more/purchases", show: can(permissions, "purchases", "view") },
-        { name: "Expiry dates", route: "/(app)/more/expiry", show: !!business?.track_expiry && can(permissions, "products", "view") },
-        { name: "Expenses", route: "/(app)/more/expenses", show: can(permissions, "expenses", "view") },
-        { name: "Returns", route: "/(app)/more/returns", show: can(permissions, "returns", "view") },
+        { name: "New bill (typed by hand)", route: "/(app)/orders/invoice", show: hasModule("invoice") && can(permissions, "orders", "add") },
+        { name: "Purchases & Suppliers", route: "/(app)/more/purchases", show: hasModule("purchases") && can(permissions, "purchases", "view") },
+        {
+          name: "Expiry dates",
+          route: "/(app)/more/expiry",
+          show: hasModule("expiry") && !!business?.track_expiry && can(permissions, "products", "view"),
+        },
+        { name: "Expenses", route: "/(app)/more/expenses", show: hasModule("expenses") && can(permissions, "expenses", "view") },
+        { name: "Returns", route: "/(app)/more/returns", show: hasModule("sales") && can(permissions, "returns", "view") },
         // Only when something is waiting, so it isn't one more thing to read.
         { name: `Pending Sync (${pendingTotal})`, route: "/(app)/more/pending-sync", show: pendingTotal > 0 },
       ],
     },
     {
       title: "Accounts",
-      items: [{ name: "Reports", route: "/(app)/more/reports", show: can(permissions, "reports", "view") }],
+      items: [{ name: "Reports", route: "/(app)/more/reports", show: hasModule("reports") && can(permissions, "reports", "view") }],
     },
     {
       title: "Shop",
@@ -52,6 +59,7 @@ export default function More() {
       title: "Account",
       items: [
         { name: "My Account", route: "/(app)/more/account", show: true },
+        { name: "My plan", route: "/(app)/more/plan", show: role === "Owner" },
         {
           name: memberships.length > 1 ? "Switch Business" : "My Businesses",
           route: "/(onboarding)/select-business",

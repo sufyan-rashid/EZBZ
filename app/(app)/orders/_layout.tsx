@@ -14,6 +14,7 @@ export default function OrdersLayout() {
     <Stack screenOptions={{ headerShown: true, contentStyle: isDesktop ? desktopContentStyle : undefined }}>
       <Stack.Screen name="index" options={{ title: t("Orders") }} />
       <Stack.Screen name="new" options={{ title: t("New Order") }} />
+      <Stack.Screen name="invoice" options={{ title: t("New bill") }} />
       <Stack.Screen name="[id]" options={{ title: t("Order") }} />
     </Stack>
   );

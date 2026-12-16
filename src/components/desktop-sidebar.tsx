@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { BrandLogo } from "./brand-logo";
 import { Text } from "./translated";
 import { useBusiness } from "../hooks/useBusiness";
+import { useSubscription } from "../hooks/useSubscription";
 import { useNetwork } from "../hooks/useNetwork";
 import { useOfflineSync } from "../hooks/useOfflineSync";
 import { can } from "../lib/permissions";
@@ -20,6 +21,9 @@ type PressState = { pressed: boolean; hovered?: boolean };
 export function DesktopSidebar({ state, descriptors, navigation }: TabBarProps) {
   const router = useRouter();
   const { business, permissions } = useBusiness();
+  const { hasModule } = useSubscription();
+  // A product sale, or a typed bill when the shop only has bills.
+  const saleRoute = hasModule("sales") ? "/(app)/orders/new" : hasModule("invoice") ? "/(app)/orders/invoice" : null;
   const { isConnected } = useNetwork();
   const { pendingOrderCount, pendingReturnCount, pendingCustomerCount, pendingPaymentCount, syncing } =
     useOfflineSync();
@@ -45,14 +49,14 @@ export function DesktopSidebar({ state, descriptors, navigation }: TabBarProps) 
         </Text>
       </View>
 
-      {can(permissions, "orders", "add") && (
+      {saleRoute && can(permissions, "orders", "add") && (
         <Pressable
           style={(s) => [styles.newSale, (s as PressState).hovered && styles.newSaleHover, s.pressed && styles.pressed]}
-          onPress={() => router.push("/(app)/orders/new", { withAnchor: true })}
+          onPress={() => router.push(saleRoute, { withAnchor: true })}
           accessibilityRole="button"
         >
           <Ionicons name="add" size={18} color="#fff" />
-          <Text style={styles.newSaleText}>New sale</Text>
+          <Text style={styles.newSaleText}>{hasModule("sales") ? "New sale" : "New bill"}</Text>
         </Pressable>
       )}
 

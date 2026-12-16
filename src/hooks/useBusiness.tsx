@@ -14,6 +14,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { cachedRead } from "../lib/offlineCache";
 import { fullAccessPermissions, GranularPermissions } from "../lib/permissions";
 import { setReceiptSettings } from "../lib/invoice";
+import { maskPermissions } from "../lib/modules";
 
 const ACTIVE_BUSINESS_KEY = "ezbz_active_business_id";
 
@@ -162,6 +163,33 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     [memberships, activeBusinessId],
   );
 
+  // The shop's modules (null = every module). A part of the app outside the
+  // plan counts as no access, so every screen that checks permissions hides
+  // it without knowing about modules. If this can't be read (offline with no
+  // saved copy), nothing is hidden; the server still checks.
+  const [loadedModules, setLoadedModules] = useState<{ businessId: string; modules: string[] | null } | null>(null);
+  const activeId = active?.business.id ?? null;
+  const modules = loadedModules && loadedModules.businessId === activeId ? loadedModules.modules : null;
+  useEffect(() => {
+    if (!activeId) return;
+    let live = true;
+    cachedRead(`modules_${activeId}`, () =>
+      supabase.from("subscriptions").select("modules").eq("business_id", activeId).maybeSingle(),
+    ).then(({ data }) => {
+      const list = ((data as { modules?: string[] | null } | null)?.modules as string[] | null) ?? null;
+      if (live) setLoadedModules({ businessId: activeId, modules: list });
+    });
+    return () => {
+      live = false;
+    };
+  }, [activeId, memberships]);
+
+  // Without the expiry module the shop works as if expiry tracking is off.
+  const activeBusiness = useMemo(() => {
+    const b = active?.business ?? null;
+    return b && b.track_expiry && modules && !modules.includes("expiry") ? { ...b, track_expiry: false } : b;
+  }, [active?.business, modules]);
+
   useEffect(() => {
     const b = active?.business;
     setReceiptSettings({ footer: b?.receipt_footer ?? null, showLogo: b?.receipt_show_logo ?? true, width: b?.receipt_width ?? 80 });
@@ -170,9 +198,11 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
   return (
     <BusinessContext.Provider
       value={{
-        business: active?.business ?? null,
-        permissions:
+        business: activeBusiness,
+        permissions: maskPermissions(
           active?.role === "Owner" ? { ...fullAccessPermissions(), ...(active?.permissions ?? {}) } : (active?.permissions ?? {}),
+          modules,
+        ),
         memberId: active?.memberId ?? null,
         role: active?.role ?? null,
         isPlatformAdmin,

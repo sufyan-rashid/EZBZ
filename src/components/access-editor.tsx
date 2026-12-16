@@ -10,6 +10,8 @@ import {
   setAccess,
 } from "../lib/permissions";
 import { theme } from "../lib/theme";
+import { featureAllowed } from "../lib/modules";
+import { useSubscription } from "../hooks/useSubscription";
 
 type Props = {
   permissions: GranularPermissions;
@@ -19,10 +21,16 @@ type Props = {
 // What a team member can do, as plain switches grouped by area.
 export function AccessEditor({ permissions, onChange }: Props) {
   const [open, setOpen] = useState<string | null>(null);
+  const { hasModule } = useSubscription();
+  // Access to a part of the app outside the shop's plan isn't offered.
+  const groups = ACCESS_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((i) => i.grants.every(([feature]) => featureAllowed(feature, hasModule))),
+  })).filter((group) => group.items.length > 0);
 
   return (
     <View>
-      {ACCESS_GROUPS.map((group) => {
+      {groups.map((group) => {
         const onCount = group.items.filter((i) => isAccessOn(permissions, i)).length;
         const isOpen = open === group.title;
         return (

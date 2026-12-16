@@ -10,6 +10,7 @@ import { supabase } from "../lib/supabase";
 import { cachedRead } from "../lib/offlineCache";
 import { getEffectiveStatus, EffectiveSubscriptionStatus } from "../lib/subscriptionStatus";
 import { useBusiness } from "./useBusiness";
+import { hasModule as moduleOn, ModuleKey } from "../lib/modules";
 
 type Subscription = {
   id: string;
@@ -19,12 +20,15 @@ type Subscription = {
   currency: string;
   start_date: string | null;
   expiry_date: string | null;
+  // Modules the shop has; null or missing means every module.
+  modules?: string[] | null;
 };
 type SubscriptionContextType = {
   subscription: Subscription | null;
   effectiveStatus: EffectiveSubscriptionStatus;
   isActive: boolean;
   loading: boolean;
+  hasModule: (key: ModuleKey) => boolean;
   refreshSubscription: () => Promise<void>;
 };
 const SubscriptionContext = createContext<SubscriptionContextType>({
@@ -32,6 +36,7 @@ const SubscriptionContext = createContext<SubscriptionContextType>({
   effectiveStatus: "pending",
   isActive: false,
   loading: true,
+  hasModule: () => true,
   refreshSubscription: async () => {},
 });
 
@@ -77,6 +82,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
         effectiveStatus,
         isActive,
         loading,
+        hasModule: (key: ModuleKey) => moduleOn(subscription?.modules, key),
         refreshSubscription: fetchSubscription,
       }}
     >

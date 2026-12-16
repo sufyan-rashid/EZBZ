@@ -61,7 +61,9 @@ export type Coupon = {
   active: boolean;
   note: string | null;
 };
-export type PlanPreset = { id: string; name: string; seats: number; price: number };
+export type PlanPreset = { id: string; name: string; seats: number; price: number; modules: string[] | null };
+// A part of the app a shop pays for, with its monthly price.
+export type ModulePrice = { key: string; name: string; price: number; sort: number };
 export type BusinessDetail = {
   products: number;
   low_stock: number;

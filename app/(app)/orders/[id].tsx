@@ -20,6 +20,8 @@ type OrderItem = {
   returned_quantity: number;
   unit_price: number;
   subtotal: number;
+  // Lines of a typed bill have a description and no product.
+  description: string | null;
   products: { name: string; unit_type: UnitType; unit: string | null; pack_size: number | null } | null;
 };
 type OrderDetailData = {
@@ -33,6 +35,7 @@ type OrderDetailData = {
   credited_amount: number;
   payment_method: string;
   notes: string | null;
+  bill_to: string | null;
   created_at: string;
   customers: { name: string; phone: string | null } | null;
   creator: { full_name: string } | null;
@@ -55,7 +58,7 @@ export default function OrderDetail() {
     const { data: orderData, error: orderError } = await supabase
       .from("orders")
       .select(
-        "id, order_number, status, subtotal, discount, total, amount_paid, credited_amount, payment_method, notes, created_at, customers(name, phone), creator:profiles!created_by(full_name), canceller:profiles!cancelled_by(full_name)",
+        "id, order_number, status, subtotal, discount, total, amount_paid, credited_amount, payment_method, notes, bill_to, created_at, customers(name, phone), creator:profiles!created_by(full_name), canceller:profiles!cancelled_by(full_name)",
       )
       .eq("id", id)
       .maybeSingle();
@@ -64,7 +67,7 @@ export default function OrderDetail() {
 
     const { data: itemsData, error: itemsError } = await supabase
       .from("order_items")
-      .select("id, quantity, returned_quantity, unit_price, subtotal, products(name, unit_type, unit, pack_size)")
+      .select("id, quantity, returned_quantity, unit_price, subtotal, description, products(name, unit_type, unit, pack_size)")
       .eq("order_id", id);
     if (itemsError) console.log("Error fetching order items:", itemsError.message);
     setItems((itemsData as any) ?? []);
@@ -80,7 +83,10 @@ export default function OrderDetail() {
   const credited = order ? Number(order.credited_amount ?? 0) : 0;
   const due = order ? Math.max(0, order.total - order.amount_paid - credited) : 0;
   const hasReturns = credited > 0 || items.some((i) => Number(i.returned_quantity) > 0);
-  const canReturnMore = items.some((i) => Number(i.quantity) - Number(i.returned_quantity ?? 0) > 0);
+  // Typed bill lines have no product, so they can't go back into stock.
+  const canReturnMore = items.some((i) => i.products && Number(i.quantity) - Number(i.returned_quantity ?? 0) > 0);
+  const itemName = (i: OrderItem) => i.products?.name ?? i.description ?? "Product";
+  const customerName = order?.customers?.name ?? order?.bill_to ?? null;
 
   function shareBill() {
     if (!order) return;
@@ -91,7 +97,7 @@ export default function OrderDetail() {
       "",
       ...items.map(
         (i: any) =>
-          `${i.products?.name ?? ""} × ${formatQuantity(Number(i.quantity), i.products ?? { unit_type: "each", unit: null, pack_size: null, pack_price: null })} = ${formatCurrency(i.subtotal)}`,
+          `${itemName(i)} × ${formatQuantity(Number(i.quantity), i.products ?? { unit_type: "each", unit: null, pack_size: null, pack_price: null })} = ${formatCurrency(i.subtotal)}`,
       ),
       "",
       Number(o.discount) > 0 ? `Discount: -${formatCurrency(o.discount)}` : null,
@@ -133,9 +139,14 @@ export default function OrderDetail() {
     if (!order) return;
     showAlert(
       "Cancel this order?",
-      order.amount_paid > 0
-        ? `Stock will be restored for every item, and the ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
-        : "Stock will be restored for every item. This cannot be undone.",
+      // A typed bill has no stock to put back.
+      items.every((i) => !i.products)
+        ? order.amount_paid > 0
+          ? `The ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
+          : "This bill will be cancelled. This cannot be undone."
+        : order.amount_paid > 0
+          ? `Stock will be restored for every item, and the ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
+          : "Stock will be restored for every item. This cannot be undone.",
       [
         { text: "No", style: "cancel" },
         {
@@ -165,7 +176,11 @@ export default function OrderDetail() {
     try {
       await generateAndShareInvoice(
         { name: business.name, phone: business.phone, address: business.address, logo_url: business.logo_url },
-        order.customers ? { name: order.customers.name, phone: order.customers.phone } : null,
+        order.customers
+          ? { name: order.customers.name, phone: order.customers.phone }
+          : order.bill_to
+            ? { name: order.bill_to, phone: null }
+            : null,
         {
           order_number: order.order_number,
           created_at: order.created_at,
@@ -177,7 +192,7 @@ export default function OrderDetail() {
           cashier_name: order.creator?.full_name ?? null,
         },
         items.map((item) => ({
-          name: item.products?.name ?? "Product",
+          name: itemName(item),
           quantity: item.quantity,
           unit_price: item.unit_price,
           subtotal: item.subtotal,
@@ -212,7 +227,7 @@ export default function OrderDetail() {
       >
         Status: {order.status}
       </Text>
-      <Text style={styles.customer}>Customer: {order.customers?.name ?? "Walk-in"}</Text>
+      <Text style={styles.customer}>Customer: {customerName ?? "Walk-in"}</Text>
       <Text style={styles.date}>{new Date(order.created_at).toLocaleString()}</Text>
       {order.creator?.full_name && (
         <Text style={styles.meta}>Created by {order.creator.full_name}</Text>
@@ -231,7 +246,7 @@ export default function OrderDetail() {
           <View key={item.id} style={styles.itemRow}>
             <View>
               <Text style={styles.itemName}>
-                {item.products?.name ?? "Product"} ×{" "}
+                {itemName(item)} ×{" "}
                 {item.products && item.products.unit_type !== "each"
                   ? formatQuantity(item.quantity, {
                       unit_type: item.products.unit_type,

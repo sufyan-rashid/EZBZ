@@ -5,6 +5,7 @@ import { openReceipt } from "../lib/receipt";
 import { addMonths, effectiveStatus, fmtDate, money, relDays, whatsappLink } from "../lib/format";
 import { StatusBadge } from "./StatusBadge";
 import { DangerZone } from "./DangerZone";
+import { ModulePicker, moduleNames, modulesTotal, useModulePrices } from "./ModulePicker";
 
 const MONTH_OPTIONS = [1, 3, 6, 12];
 const METHODS = ["JazzCash", "EasyPaisa", "Bank transfer", "Cash", "Other"];
@@ -62,6 +63,7 @@ export function BusinessDrawer({ row, payments, team, onOpenUser, onClose, onSav
         <Inside businessId={row.business_id} />
 
         {hasSubscription && <QuickActions row={row} onSaved={onSaved} />}
+        {hasSubscription && <Modules row={row} onSaved={onSaved} />}
 
         {hasSubscription ? (
           <>
@@ -210,6 +212,125 @@ function QuickActions({ row, onSaved }: { row: BusinessRow; onSaved: Props["onSa
         )}
       </div>
       {msg && <p className="muted small">{msg}</p>}
+    </section>
+  );
+}
+
+// Which parts of the app the shop has. Only the admin changes this; the
+// shop sees the list under More → My plan and asks on WhatsApp.
+function Modules({ row, onSaved }: { row: BusinessRow; onSaved: Props["onSaved"] }) {
+  const { modules: all, error: loadError } = useModulePrices();
+  const [current, setCurrent] = useState<string[] | null | undefined>(undefined);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [price, setPrice] = useState(String(row.amount ?? 0));
+  const [seats, setSeats] = useState(String(row.max_users ?? 1));
+  const [presets, setPresets] = useState<PlanPreset[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    supabase
+      .from("subscriptions")
+      .select("modules")
+      .eq("business_id", row.business_id)
+      .maybeSingle()
+      .then(({ data }) => {
+        const list = (data?.modules as string[] | null) ?? null;
+        setCurrent(list);
+        setChosen(list ?? []);
+      });
+    supabase.rpc("admin_list_plan_presets").then(({ data }) => setPresets(((data ?? []) as PlanPreset[]).filter((p) => p.modules)));
+  }, [row.business_id]);
+
+  // A shop with no list yet (trials, older shops) has every module.
+  useEffect(() => {
+    if (current === null && all.length > 0 && chosen.length === 0) setChosen(all.map((m) => m.key));
+  }, [current, all, chosen.length]);
+
+  const suggested = modulesTotal(all, chosen);
+  const changed =
+    current === null ||
+    (current !== undefined && (chosen.length !== current.length || chosen.some((k) => !current.includes(k)))) ||
+    Number(price) !== Number(row.amount ?? 0) ||
+    parseInt(seats, 10) !== Number(row.max_users ?? 1);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (chosen.length === 0) return setMessage({ ok: false, text: "Choose at least one module." });
+    const priceNum = Number(price);
+    if (!(priceNum >= 0)) return setMessage({ ok: false, text: "Price can't be negative." });
+    const seatsNum = parseInt(seats, 10);
+    if (!(seatsNum >= 1)) return setMessage({ ok: false, text: "User limit must be 1 or more." });
+    const turnedOff = current ? current.filter((k) => !chosen.includes(k)) : all.map((m) => m.key).filter((k) => !chosen.includes(k));
+    if (
+      turnedOff.length > 0 &&
+      !window.confirm(
+        `Turn off ${moduleNames(all, turnedOff)} for ${row.business_name}? Their data stays, but they can't open those parts of the app until you turn them back on.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setMessage(null);
+    const { error } = await supabase.rpc("admin_update_subscription", {
+      p_business_id: row.business_id,
+      p_status: row.status,
+      p_expiry_date: row.expiry_date,
+      p_amount: priceNum,
+      p_max_users: seatsNum,
+      p_modules: chosen,
+    });
+    setBusy(false);
+    if (error) return setMessage({ ok: false, text: error.message });
+    setCurrent(chosen);
+    setMessage({ ok: true, text: "Plan saved. The shop sees it the next time the app opens." });
+    await onSaved();
+  }
+
+  return (
+    <section className="drawer-section">
+      <h2>Modules</h2>
+      {loadError && <p className="error">{loadError}</p>}
+      <p className="muted small">
+        Now: <strong>{current === undefined ? "…" : moduleNames(all, current ?? null)}</strong>
+        {current === null && " (trial or older shop — choose what they pay for)"}
+      </p>
+      {presets.length > 0 && (
+        <div className="chips" style={{ marginBottom: 12 }}>
+          {presets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="chip"
+              onClick={() => {
+                setChosen(p.modules ?? []);
+                setPrice(String(p.price));
+                setSeats(String(p.seats));
+              }}
+            >
+              {p.name} <span>{p.seats} seats · {money(p.price)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <form className="form-grid" onSubmit={save}>
+        <div className="full">
+          <ModulePicker all={all} value={chosen} onChange={setChosen} />
+        </div>
+        <label>
+          Price / month (Rs)
+          <input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} />
+          <span className="muted small">
+            Modules add up to {money(suggested)}.{" "}
+            <button type="button" className="btn small ghost" onClick={() => setPrice(String(suggested))}>Use this</button>
+          </span>
+        </label>
+        <label>
+          User limit
+          <input type="number" min="1" step="1" value={seats} onChange={(e) => setSeats(e.target.value)} />
+        </label>
+        {message && <p className={`${message.ok ? "success" : "error"} full`}>{message.text}</p>}
+        <button className="btn primary full" disabled={busy || !changed}>{busy ? "Saving…" : "Save plan"}</button>
+      </form>
     </section>
   );
 }

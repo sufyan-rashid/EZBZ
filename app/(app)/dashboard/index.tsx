@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-n
 import { Text } from "../../../src/components/translated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
 import { useNetwork } from "../../../src/hooks/useNetwork";
 import { supabase } from "../../../src/lib/supabase";
@@ -62,8 +63,9 @@ export default function Dashboard() {
   const insets = useSafeAreaInsets();
   const isDesktop = useIsDesktop();
   const { business, permissions, role } = useBusiness();
+  const { hasModule } = useSubscription();
   const canSeeFinancials = can(permissions, "reports", "view");
-  const canViewOrders = can(permissions, "orders", "view");
+  const canViewOrders = can(permissions, "orders", "view") && (hasModule("sales") || hasModule("invoice"));
   const canAddOrder = can(permissions, "orders", "add");
   const canAddProduct = can(permissions, "products", "add");
   const canAddCustomer = can(permissions, "customers", "add");
@@ -250,9 +252,18 @@ export default function Dashboard() {
 
   const setupSteps = setup
     ? [
-        { done: setup.products > 0, label: "Add your products", href: "/(app)/products/new" as Href },
-        { done: setup.orders > 0, label: "Make your first sale", href: "/(app)/orders/new" as Href },
-        { done: setup.customers > 0, label: "Add a customer for udhaar", href: "/(app)/customers/new" as Href },
+        // Only steps for modules in the shop's plan.
+        ...(can(permissions, "products", "add")
+          ? [{ done: setup.products > 0, label: "Add your products", href: "/(app)/products/new" as Href }]
+          : []),
+        ...(hasModule("sales")
+          ? [{ done: setup.orders > 0, label: "Make your first sale", href: "/(app)/orders/new" as Href }]
+          : hasModule("invoice")
+            ? [{ done: setup.orders > 0, label: "Make your first bill", href: "/(app)/orders/invoice" as Href }]
+            : []),
+        ...(hasModule("khata")
+          ? [{ done: setup.customers > 0, label: "Add a customer for udhaar", href: "/(app)/customers/new" as Href }]
+          : []),
         { done: !!business?.phone, label: "Add your shop's phone and address", href: "/(app)/more/settings" as Href },
         { done: setup.team > 1, label: "Invite your staff", href: "/(app)/more/team/invite" as Href },
       ]

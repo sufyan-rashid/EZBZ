@@ -7,6 +7,7 @@ import { normalizePakistaniPhone } from "../../../src/lib/whatsapp";
 import { supabase } from "../../../src/lib/supabase";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { useNetwork } from "../../../src/hooks/useNetwork";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
 import { addPendingOrder, getQueuedQuantityForProduct, newLocalId } from "../../../src/lib/offlineQueue";
@@ -80,6 +81,7 @@ function draftKeyFor(businessId: string, userId: string) {
 
 export default function NewOrder() {
   const { business, permissions, role } = useBusiness();
+  const khataOn = useSubscription().hasModule("khata");
   const { session } = useAuth();
   const salesRules = getSalesRules(permissions, role === "Owner");
   const discountOptions = DISCOUNT_TYPES.filter((d) =>
@@ -171,7 +173,9 @@ export default function NewOrder() {
       .limit(400)
       .then(({ data }) => {
         const counts: Record<string, number> = {};
-        for (const row of (data as { product_id: string }[] | null) ?? []) counts[row.product_id] = (counts[row.product_id] ?? 0) + 1;
+        for (const row of (data as { product_id: string | null }[] | null) ?? []) {
+          if (row.product_id) counts[row.product_id] = (counts[row.product_id] ?? 0) + 1;
+        }
         setTopIds(Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([id]) => id).slice(0, 12));
       });
   }, [business?.id]);
@@ -913,8 +917,9 @@ export default function NewOrder() {
         </View>
       )}
 
-      <Text style={styles.label}>Customer</Text>
-      {customerId && customerId !== "__new__" ? (
+      {/* Without the khata module every sale is to a walk-in customer. */}
+      {khataOn && <Text style={styles.label}>Customer</Text>}
+      {!khataOn ? null : customerId && customerId !== "__new__" ? (
         <View style={[styles.customerChip]}>
           <View style={{ flex: 1 }}>
             <Text style={styles.customerChipName}>{customers.find((c) => c.id === customerId)?.name ?? ""}</Text>

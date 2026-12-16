@@ -1,16 +1,76 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
-import type { Announcement, Coupon, PlanPreset } from "../lib/types";
+import type { Announcement, Coupon, ModulePrice, PlanPreset } from "../lib/types";
 import { fmtDate, money } from "../lib/format";
+import { ModulePicker, moduleNames, modulesTotal, useModulePrices } from "./ModulePicker";
 
-// Announcements to every business, coupon codes and quick plan presets.
+// Announcements to every business, coupon codes, module prices and packs.
 export function Tools() {
+  const prices = useModulePrices();
   return (
     <>
       <Announcements />
       <Coupons />
-      <Presets />
+      <ModulePrices {...prices} />
+      <Presets modules={prices.modules} />
     </>
+  );
+}
+
+// The monthly price of each module. Changing a price here doesn't change
+// what any shop already pays; set that on the shop's page.
+function ModulePrices({ modules, error, reload }: { modules: ModulePrice[]; error: string; reload: () => Promise<void> }) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState("");
+
+  async function save(m: ModulePrice) {
+    const value = Number(draft[m.key] ?? m.price);
+    if (!(value >= 0)) return setMsg("Price can't be negative.");
+    const { error } = await supabase.rpc("admin_save_module_price", { p_key: m.key, p_name: m.name, p_price: value });
+    if (error) return setMsg(error.message);
+    setMsg(`${m.name}: ${money(value)} / month saved.`);
+    setDraft((d) => {
+      const next = { ...d };
+      delete next[m.key];
+      return next;
+    });
+    await reload();
+  }
+
+  return (
+    <section className="card section">
+      <h2>Module prices</h2>
+      <p className="muted small">
+        Monthly price of each part of the app. A shop pays for the modules you turn on for it. Changing a price here
+        doesn't change what a shop already pays.
+      </p>
+      {error && <p className="error">{error}</p>}
+      <ul className="list compact">
+        {modules.map((m) => {
+          const value = draft[m.key] ?? String(m.price);
+          const changed = draft[m.key] !== undefined && Number(draft[m.key]) !== Number(m.price);
+          return (
+            <li key={m.key}>
+              <div className="list-main static">
+                <strong>{m.name}</strong>
+                <span className="muted">{m.key}</span>
+              </div>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={value}
+                aria-label={`${m.name} price`}
+                style={{ width: 110 }}
+                onChange={(e) => setDraft((d) => ({ ...d, [m.key]: e.target.value }))}
+              />
+              <button className="btn small" disabled={!changed} onClick={() => save(m)}>Save</button>
+            </li>
+          );
+        })}
+      </ul>
+      {msg && <p className="muted small">{msg}</p>}
+    </section>
   );
 }
 
@@ -205,22 +265,26 @@ function Coupons() {
   );
 }
 
-function Presets() {
+function Presets({ modules }: { modules: ModulePrice[] }) {
   const { items, error, load } = useList<PlanPreset>("admin_list_plan_presets");
   const [name, setName] = useState("");
   const [seats, setSeats] = useState("2");
   const [price, setPrice] = useState("");
+  const [chosen, setChosen] = useState<string[]>([]);
   const [msg, setMsg] = useState("");
+  const suggested = modulesTotal(modules, chosen);
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (chosen.length === 0) return setMsg("Choose at least one module.");
     const { error } = await supabase.rpc("admin_save_plan_preset", {
-      p_id: null, p_name: name, p_seats: parseInt(seats, 10), p_price: Number(price),
+      p_id: null, p_name: name, p_seats: parseInt(seats, 10), p_price: Number(price), p_modules: chosen,
     });
     if (error) return setMsg(error.message);
     setName("");
     setPrice("");
-    setMsg("Saved. It appears as a quick button when editing a subscription.");
+    setChosen([]);
+    setMsg("Saved. It appears as a quick button on each shop's page.");
     load();
   }
 
@@ -231,8 +295,8 @@ function Presets() {
 
   return (
     <section className="card section">
-      <h2>Plan presets</h2>
-      <p className="muted small">One-click seat and price combinations. You can still type any price by hand.</p>
+      <h2>Packs</h2>
+      <p className="muted small">Ready-made sets of modules, seats and price. Pick one on a shop's page in one click; you can still change anything by hand.</p>
       {error && <p className="error">{error}</p>}
       <form className="form-grid" onSubmit={save}>
         <label>
@@ -243,11 +307,21 @@ function Presets() {
           Seats
           <input type="number" min="1" step="1" value={seats} onChange={(e) => setSeats(e.target.value)} required />
         </label>
+        <div className="full">
+          <span className="muted small">Modules</span>
+          <ModulePicker all={modules} value={chosen} onChange={setChosen} />
+        </div>
         <label>
           Price / month (Rs)
           <input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} required />
+          {chosen.length > 0 && (
+            <span className="muted small">
+              Modules add up to {money(suggested)}.{" "}
+              <button type="button" className="btn small ghost" onClick={() => setPrice(String(suggested))}>Use this</button>
+            </span>
+          )}
         </label>
-        <button className="btn primary">Save preset</button>
+        <button className="btn primary">Save pack</button>
         {msg && <p className="muted full">{msg}</p>}
       </form>
       <ul className="list compact" style={{ marginTop: 12 }}>
@@ -255,7 +329,7 @@ function Presets() {
           <li key={p.id}>
             <div className="list-main static">
               <strong>{p.name}</strong>
-              <span className="muted">{p.seats} seats · {money(p.price)} / month</span>
+              <span className="muted">{p.seats} seats · {money(p.price)} / month · {moduleNames(modules, p.modules)}</span>
             </div>
             <button className="btn small ghost" onClick={() => remove(p)}>Delete</button>
           </li>

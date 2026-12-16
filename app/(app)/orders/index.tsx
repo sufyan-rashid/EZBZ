@@ -4,6 +4,7 @@ import { Text } from "../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
 import { SearchInput } from "../../../src/components/search-input";
 import { SegmentedControl } from "../../../src/components/segmented-control";
@@ -32,10 +33,12 @@ type Order = {
   credited_amount: number;
   created_at: string;
   customers: { name: string } | null;
+  bill_to: string | null;
 };
 
 export default function OrdersList() {
   const { business, permissions } = useBusiness();
+  const { hasModule } = useSubscription();
   const { pendingOrderCount, pendingOrderTotal } = useOfflineSync();
   const router = useRouter();
   const canAdd = can(permissions, "orders", "add");
@@ -48,7 +51,7 @@ export default function OrdersList() {
     if (!business) return;
     let query = supabase
       .from("orders")
-      .select("id, order_number, status, total, amount_paid, credited_amount, created_at, customers(name)")
+      .select("id, order_number, status, total, amount_paid, credited_amount, created_at, bill_to, customers(name)")
       .eq("business_id", business.id)
       // Old udhaar entries live on the customer's khata, not in sales.
       .neq("kind", "opening_balance")
@@ -69,7 +72,7 @@ export default function OrdersList() {
     if (filter === "week" && new Date(o.created_at) < weekAgo) return false;
     if (filter === "udhaar" && !(o.status !== "cancelled" && due > 0.005)) return false;
     if (filter === "cancelled" && o.status !== "cancelled") return false;
-    if (q && !o.order_number.toLowerCase().includes(q) && !(o.customers?.name ?? "walk-in").toLowerCase().includes(q)) return false;
+    if (q && !o.order_number.toLowerCase().includes(q) && !(o.customers?.name ?? o.bill_to ?? "walk-in").toLowerCase().includes(q)) return false;
     return true;
   });
 
@@ -93,8 +96,16 @@ export default function OrdersList() {
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <SearchInput style={styles.search} placeholder="Search order or customer..." value={search} onChangeText={setSearch} />
-        {canAdd && (
+        {canAdd && hasModule("sales") && (
           <Button title="+ New" size="sm" onPress={() => router.push("/(app)/orders/new")} />
+        )}
+        {canAdd && hasModule("invoice") && (
+          <Button
+            title="+ Bill"
+            size="sm"
+            variant={hasModule("sales") ? "outline" : undefined}
+            onPress={() => router.push("/(app)/orders/invoice")}
+          />
         )}
       </View>
       {pendingOrderCount > 0 && (
@@ -126,7 +137,12 @@ export default function OrdersList() {
         ListEmptyComponent={
           <View style={listStyles.emptyBox}>
             <Text style={listStyles.emptyText}>No orders yet.</Text>
-            {canAdd && <Button title="Create Order" onPress={() => router.push("/(app)/orders/new")} />}
+            {canAdd && (
+              <Button
+                title={hasModule("sales") ? "Create Order" : "New bill"}
+                onPress={() => router.push(hasModule("sales") ? "/(app)/orders/new" : "/(app)/orders/invoice")}
+              />
+            )}
           </View>
         }
         renderItem={({ item }) => {
@@ -145,7 +161,7 @@ export default function OrdersList() {
             return (
               <ListRow onPress={open}>
                 <Cell flex={1} style={styles.mono}>{item.order_number}</Cell>
-                <Cell flex={2}>{item.customers?.name ?? "Walk-in"}</Cell>
+                <Cell flex={2}>{item.customers?.name ?? item.bill_to ?? "Walk-in"}</Cell>
                 <Cell flex={1.2} style={styles.muted}>{date}</Cell>
                 <Cell flex={1} align="right" style={listStyles.amount}>{formatCurrency(item.total)}</Cell>
                 <View style={{ flex: 1.2 }}>{pill}</View>
@@ -155,7 +171,7 @@ export default function OrdersList() {
           return (
             <ListRow onPress={open}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={listStyles.primary} numberOfLines={1}>{item.customers?.name ?? "Walk-in"}</Text>
+                <Text style={listStyles.primary} numberOfLines={1}>{item.customers?.name ?? item.bill_to ?? "Walk-in"}</Text>
                 <Text style={listStyles.secondary}>
                   <Text style={styles.mono}>{item.order_number}</Text> · {date}
                 </Text>

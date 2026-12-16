@@ -13,7 +13,7 @@ import { DesktopSidebar } from "../../src/components/desktop-sidebar";
 import { useT } from "../../src/lib/i18n";
 
 export default function AppLayout() {
-  const { isActive, loading } = useSubscription();
+  const { isActive, loading, hasModule } = useSubscription();
   const { permissions } = useBusiness();
   const isDesktop = useIsDesktop();
   const t = useT();
@@ -32,15 +32,25 @@ export default function AppLayout() {
     }
   }, [isActive, loading, onDataScreen]);
 
+  // A tab shows only when the shop's plan has its module and the person
+  // has access to it.
   const canViewDashboard = can(permissions, "dashboard", "view");
-  const canViewOrders = can(permissions, "orders", "view");
-  const canViewCustomers = can(permissions, "customers", "view");
-  const canViewProducts = can(permissions, "products", "view");
+  const canViewOrders = can(permissions, "orders", "view") && (hasModule("sales") || hasModule("invoice"));
+  const canViewCustomers = can(permissions, "customers", "view") && hasModule("khata");
+  const canViewProducts =
+    can(permissions, "products", "view") && (hasModule("sales") || hasModule("stock") || hasModule("purchases"));
+  // The big button makes a product sale, or a typed bill when the shop only
+  // has bills.
+  const saleRoute = hasModule("sales") ? "/(app)/orders/new" : hasModule("invoice") ? "/(app)/orders/invoice" : null;
 
   const segs = segments as string[];
   // Phones get a big New sale button above the tabs, like other POS apps.
   const showSaleButton =
-    !isDesktop && can(permissions, "orders", "add") && !(segs.includes("orders") && segs.includes("new")) && segs[1] !== "more";
+    !isDesktop &&
+    saleRoute !== null &&
+    can(permissions, "orders", "add") &&
+    !(segs.includes("orders") && (segs.includes("new") || segs.includes("invoice"))) &&
+    segs[1] !== "more";
 
   return (
     <View style={{ flex: 1 }}>
@@ -109,13 +119,13 @@ export default function AppLayout() {
     </Tabs>
       {showSaleButton && (
         <Pressable
-          onPress={() => router.push("/(app)/orders/new", { withAnchor: true })}
+          onPress={() => saleRoute && router.push(saleRoute, { withAnchor: true })}
           style={({ pressed }) => [styles.fab, { bottom: 64 + insets.bottom }, pressed && { transform: [{ scale: 0.96 }] }]}
           accessibilityRole="button"
-          accessibilityLabel={t("New sale")}
+          accessibilityLabel={t(hasModule("sales") ? "New sale" : "New bill")}
         >
           <Ionicons name="add" size={22} color="#fff" />
-          <Text style={styles.fabText}>New sale</Text>
+          <Text style={styles.fabText}>{hasModule("sales") ? "New sale" : "New bill"}</Text>
         </Pressable>
       )}
     </View>

@@ -16,6 +16,8 @@ import { SegmentedControl } from "../../../../src/components/segmented-control";
 
 export default function BusinessSettings() {
   const { business, refreshBusiness, permissions } = useBusiness();
+  // Expiry tracking is its own module.
+  const expiryOn = useSubscription().hasModule("expiry");
   const { subscription, effectiveStatus } = useSubscription();
 
   const [bizName, setBizName] = useState("");
@@ -273,6 +275,7 @@ export default function BusinessSettings() {
           editable={canEditSettings}
         />
 
+        {expiryOn && (
         <View style={styles.switchRow}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.fieldTitle}>Batch and expiry dates</Text>
@@ -280,7 +283,8 @@ export default function BusinessSettings() {
           </View>
           <Switch value={trackExpiry} onValueChange={setTrackExpiry} disabled={!canEditSettings} />
         </View>
-        {trackExpiry && (
+        )}
+        {expiryOn && trackExpiry && (
           <>
             <Text style={styles.fieldTitle}>Warn me this many months before expiry</Text>
             <TextInput
