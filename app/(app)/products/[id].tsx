@@ -8,6 +8,7 @@ import { PriceFields } from "../../../src/components/price-fields";
 import { fetchProductCosts } from "../../../src/lib/productCosts";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { can } from "../../../src/lib/permissions";
 import { formatQuantity, UnitType } from "../../../src/lib/units";
 import { Button } from "../../../src/components/button";
@@ -27,6 +28,8 @@ const UNIT_TYPE_LABELS: Record<UnitType, string> = {
 export default function EditProduct() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { business, permissions } = useBusiness();
+  // Without the stock module, stock isn't kept up to date, so it isn't shown.
+  const stockOn = useSubscription().hasModule("stock");
   const canView = can(permissions, "products", "view");
   const canEdit = can(permissions, "products", "edit");
   const canDelete = can(permissions, "products", "delete");
@@ -224,6 +227,8 @@ export default function EditProduct() {
         onSellingPrice={setSellingPrice}
         editable={canEdit}
       />
+      {stockOn && (
+      <>
       <View style={styles.stockRow}>
         <Text style={styles.stockLabel}>Current Stock</Text>
         <Text style={styles.stockValue}>
@@ -241,6 +246,8 @@ export default function EditProduct() {
       ) : (
         <Text style={styles.stockHint}>Only someone with Inventory access can change stock levels.</Text>
       )}
+      </>
+      )}
       {business?.track_expiry && (
         <ProductBatches
           businessId={business.id}
@@ -251,14 +258,16 @@ export default function EditProduct() {
         />
       )}
 
-      <TextInput
-        style={styles.input}
-        placeholder="Low Stock Alert Threshold"
-        keyboardType="number-pad"
-        value={lowStockThreshold}
-        onChangeText={setLowStockThreshold}
-        editable={canEdit}
-      />
+      {stockOn && (
+        <TextInput
+          style={styles.input}
+          placeholder="Low Stock Alert Threshold"
+          keyboardType="number-pad"
+          value={lowStockThreshold}
+          onChangeText={setLowStockThreshold}
+          editable={canEdit}
+        />
+      )}
       <TextInput
         style={[styles.input, { height: 80 }]}
         placeholder="Description (optional)"

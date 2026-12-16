@@ -6,6 +6,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../../src/hooks/useSubscription";
 import { useNetwork } from "../../../../src/hooks/useNetwork";
 import { useOfflineSync } from "../../../../src/hooks/useOfflineSync";
 import { addPendingReturn } from "../../../../src/lib/offlineQueue";
@@ -69,6 +70,8 @@ const REFUND_METHODS = [
 
 export default function NewReturn() {
   const { business, permissions } = useBusiness();
+  // Without khata a return is always a walk-in, refunded in cash.
+  const khataOn = useSubscription().hasModule("khata");
   const { session } = useAuth();
   const { isConnected } = useNetwork();
   const { refresh: refreshOfflineSync } = useOfflineSync();
@@ -449,15 +452,19 @@ export default function NewReturn() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.label}>Customer (optional)</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker selectedValue={customerId} onValueChange={setCustomerId}>
-          <Picker.Item label="Walk-in (no customer)" value="" />
-          {customers.map((c) => (
-            <Picker.Item key={c.id} label={c.name} value={c.id} />
-          ))}
-        </Picker>
-      </View>
+      {khataOn && (
+        <>
+          <Text style={styles.label}>Customer (optional)</Text>
+          <View style={styles.pickerWrapper}>
+            <Picker selectedValue={customerId} onValueChange={setCustomerId}>
+              <Picker.Item label="Walk-in (no customer)" value="" />
+              {customers.map((c) => (
+                <Picker.Item key={c.id} label={c.name} value={c.id} />
+              ))}
+            </Picker>
+          </View>
+        </>
+      )}
 
       <Text style={styles.label}>Products Being Returned</Text>
       <TextInput

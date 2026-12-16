@@ -225,12 +225,20 @@ export async function syncPendingCustomerPayments(
     await updatePendingCustomerPayment(businessId, userId, item.local_id, { status: "syncing", error: undefined });
 
     try {
-      const { error } = await supabase.rpc("record_customer_payment", {
-        p_customer_id: item.payload.customerId,
-        p_amount: item.payload.amount,
-        p_payment_method: item.payload.method ?? "cash",
-        p_client_ref: item.local_id,
-      });
+      const { error } =
+        item.payload.kind === "udhaar"
+          ? await supabase.rpc("add_customer_opening_balance", {
+              p_customer_id: item.payload.customerId,
+              p_amount: item.payload.amount,
+              p_note: item.payload.note || "Udhaar",
+              p_client_ref: item.local_id,
+            })
+          : await supabase.rpc("record_customer_payment", {
+              p_customer_id: item.payload.customerId,
+              p_amount: item.payload.amount,
+              p_payment_method: item.payload.method ?? "cash",
+              p_client_ref: item.local_id,
+            });
       if (error) throw error;
 
       await removePendingCustomerPayment(businessId, userId, item.local_id);
@@ -240,7 +248,7 @@ export async function syncPendingCustomerPayments(
       failedLabels.push(item.local_label);
       await updatePendingCustomerPayment(businessId, userId, item.local_id, {
         status: "failed",
-        error: e?.message ?? "Could not sync this payment.",
+        error: e?.message ?? (item.payload.kind === "udhaar" ? "Could not sync this udhaar." : "Could not sync this payment."),
       });
     }
   }

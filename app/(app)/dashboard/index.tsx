@@ -65,7 +65,15 @@ export default function Dashboard() {
   const { business, permissions, role } = useBusiness();
   const { hasModule } = useSubscription();
   const canSeeFinancials = can(permissions, "reports", "view");
-  const canViewOrders = can(permissions, "orders", "view") && (hasModule("sales") || hasModule("invoice"));
+  // What the shop's plan has decides which figures make sense here.
+  const sells = hasModule("sales") || hasModule("invoice");
+  const tracksStock = hasModule("stock");
+  const isOwner = role === "Owner";
+  const canViewOrders = can(permissions, "orders", "view") && sells;
+  // Udhaar and expenses are the owner's own money even without the reports module.
+  const showReceivables = hasModule("khata") && (canSeeFinancials || isOwner);
+  const showExpenses = hasModule("expenses") && (canSeeFinancials || isOwner);
+  const showProfit = canSeeFinancials && sells;
   const canAddOrder = can(permissions, "orders", "add");
   const canAddProduct = can(permissions, "products", "add");
   const canAddCustomer = can(permissions, "customers", "add");
@@ -126,7 +134,9 @@ export default function Dashboard() {
     if (chartError) console.log("Error fetching sales chart:", chartError.message);
     setChartData(chart ?? []);
 
-    const { data: lowStockData, error: lowStockError } = await supabase
+    const { data: lowStockData, error: lowStockError } = !tracksStock
+      ? { data: [], error: null }
+      : await supabase
       .from("products")
       .select("id, name, stock_quantity, low_stock_threshold")
       .eq("business_id", business.id)
@@ -188,7 +198,7 @@ export default function Dashboard() {
       const rows = (noReceipt as { no_receipt_amount: number }[] | null) ?? [];
       setNoReceiptToday({ count: rows.length, amount: rows.reduce((s, r) => s + Number(r.no_receipt_amount), 0) });
     }
-  }, [business?.id, business?.track_expiry, business?.expiry_alert_days, chartDays]);
+  }, [business?.id, business?.track_expiry, business?.expiry_alert_days, chartDays, tracksStock]);
 
   useFocusEffect(
     useCallback(() => {
@@ -236,14 +246,14 @@ export default function Dashboard() {
   function shareSummary() {
     const lines = [
       `*${business?.name ?? "EZBZ"}* — ${dateLabel}`,
-      `Sales: ${formatCurrency(stats?.today_sales ?? 0)} (${stats?.today_orders ?? 0} orders)`,
+      sells ? `Sales: ${formatCurrency(stats?.today_sales ?? 0)} (${stats?.today_orders ?? 0} orders)` : null,
       todayReturns > 0 ? `Returns: ${formatCurrency(todayReturns)}` : null,
-      canSeeFinancials ? `Expenses: ${formatCurrency(stats?.today_expenses ?? 0)}` : null,
-      canSeeFinancials ? `Profit: ${formatCurrency(stats?.today_profit ?? 0)}` : null,
+      showExpenses ? `Expenses: ${formatCurrency(stats?.today_expenses ?? 0)}` : null,
+      showProfit ? `Profit: ${formatCurrency(stats?.today_profit ?? 0)}` : null,
       ...Object.entries(stats?.payment_breakdown ?? {}).map(
         ([m, a]) => `${PAYMENT_METHOD_LABELS[m] ?? m}: ${formatCurrency(a as number)}`,
       ),
-      canSeeFinancials ? `Udhaar (total): ${formatCurrency(stats?.total_outstanding ?? 0)}` : null,
+      showReceivables ? `Udhaar (total): ${formatCurrency(stats?.total_outstanding ?? 0)}` : null,
       lowStockCount > 0 ? `Low stock: ${lowStock.map((p) => p.name).join(", ")}` : null,
       "— EZBZ",
     ].filter(Boolean);
@@ -518,7 +528,7 @@ export default function Dashboard() {
   const collectionCard = (
     <Card title="Collected today">
       {breakdown.length === 0 ? (
-        <Text style={styles.empty}>No sales yet today</Text>
+        <Text style={styles.empty}>{sells ? "No sales yet today" : "Nothing collected yet today"}</Text>
       ) : (
         <>
           {breakdown.map(([method, amount], i) => (
@@ -533,7 +543,7 @@ export default function Dashboard() {
     </Card>
   );
 
-  const lowStockCard = (
+  const lowStockCard = tracksStock ? (
     <Card
       title="Low stock"
       action={lowStockCount > lowStock.length ? `View all ${lowStockCount}` : undefined}
@@ -565,7 +575,7 @@ export default function Dashboard() {
         </Pressable>
       )}
     </Card>
-  );
+  ) : null;
 
   const recentCard = canViewOrders ? (
     <Card
@@ -688,20 +698,23 @@ export default function Dashboard() {
       {isDesktop ? (
         <>
           <View style={styles.rowDesktop}>
-            {statSales}
-            {statOrders}
-            {statReturns}
-            {canSeeFinancials && statExpenses}
+            {sells && statSales}
+            {sells && statOrders}
+            {hasModule("sales") && statReturns}
+            {showExpenses && statExpenses}
+            {!sells && showReceivables && statReceivables}
           </View>
-          <View style={styles.rowDesktop}>
-            {chartCard}
-            {canSeeFinancials && (
-              <View style={styles.sideColumn}>
-                {statProfit}
-                {statReceivables}
-              </View>
-            )}
-          </View>
+          {sells && (
+            <View style={styles.rowDesktop}>
+              {chartCard}
+              {(showProfit || showReceivables) && (
+                <View style={styles.sideColumn}>
+                  {showProfit && statProfit}
+                  {showReceivables && statReceivables}
+                </View>
+              )}
+            </View>
+          )}
           <View style={[styles.rowDesktop, styles.alignStart]}>
             {recentCard}
             <View style={styles.sideColumn}>
@@ -714,12 +727,14 @@ export default function Dashboard() {
       ) : (
         <>
           <View style={styles.statGrid}>
-            {statSales}
-            {statReturns}
-            {statOrders}
-            {canSeeFinancials && [statExpenses, statProfit, statReceivables]}
+            {sells && statSales}
+            {hasModule("sales") && statReturns}
+            {sells && statOrders}
+            {showExpenses && statExpenses}
+            {showProfit && statProfit}
+            {showReceivables && statReceivables}
           </View>
-          {chartCard}
+          {sells && chartCard}
           {collectionCard}
           {lowStockCard}
           {recentCard}

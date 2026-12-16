@@ -309,12 +309,19 @@ export async function generatePaymentReceipt(
 
 type StatementOrder = {
   order_number: string;
+  kind?: string;
+  notes?: string | null;
   created_at: string;
   total: number;
   amount_paid: number;
   credited_amount?: number;
   status: string;
 };
+
+// Udhaar typed on the khata shows what it was for, not its OB- number.
+function statementLabel(o: StatementOrder): string {
+  return o.kind === "opening_balance" ? (o.notes ?? "Udhaar") : o.order_number;
+}
 
 function statementTotals(active: StatementOrder[]) {
   const totalPurchases = active.reduce((s, o) => s + Number(o.total), 0);
@@ -340,7 +347,7 @@ function buildCustomerStatementHTML(
       return `
     <tr>
       <td>${new Date(o.created_at).toLocaleDateString()}</td>
-      <td>${escapeHtml(o.order_number)}</td>
+      <td>${escapeHtml(statementLabel(o))}</td>
       <td style="text-align:right">${money(Number(o.total))}</td>
       <td style="text-align:right">${money(Number(o.amount_paid))}${credited > 0 ? `<div class="muted">+ ${money(credited)} return</div>` : ""}</td>
       <td style="text-align:right; ${due > 0 ? "color:#D97706;font-weight:600" : ""}">${money(due)}</td>
@@ -410,7 +417,7 @@ function buildThermalCustomerStatementHTML(
       const due = orderDue(o);
       const credited = Number(o.credited_amount ?? 0);
       return `
-    <div>${escapeHtml(o.order_number)} - ${new Date(o.created_at).toLocaleDateString()}</div>
+    <div>${escapeHtml(statementLabel(o))} - ${new Date(o.created_at).toLocaleDateString()}</div>
     <div class="row"><span>Total ${money(Number(o.total))}</span><span>Paid ${money(Number(o.amount_paid))}</span></div>
     ${credited > 0 ? `<div class="row"><span></span><span>Return ${money(credited)}</span></div>` : ""}
     ${due > 0 ? `<div class="row bold"><span></span><span>Due ${money(due)}</span></div>` : ""}

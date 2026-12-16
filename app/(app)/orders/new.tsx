@@ -81,7 +81,10 @@ function draftKeyFor(businessId: string, userId: string) {
 
 export default function NewOrder() {
   const { business, permissions, role } = useBusiness();
-  const khataOn = useSubscription().hasModule("khata");
+  const { hasModule } = useSubscription();
+  const khataOn = hasModule("khata");
+  // Without the stock module nobody keeps stock up to date, so it can't stop a sale.
+  const stockOn = hasModule("stock");
   const { session } = useAuth();
   const salesRules = getSalesRules(permissions, role === "Owner");
   const discountOptions = DISCOUNT_TYPES.filter((d) =>
@@ -664,7 +667,7 @@ export default function NewOrder() {
       ]);
     }
 
-    for (const item of validCart) {
+    for (const item of stockOn ? validCart : []) {
       const product = products.find((p) => p.id === item.product_id);
       if (!product) continue;
       const alreadyQueued = isConnected
@@ -1168,7 +1171,7 @@ export default function NewOrder() {
                   <Text style={styles.searchRowText}>
                     {p.name} — {formatCurrency(p.selling_price)}
                     {p.unit_type === "weight" ? `/${p.unit}` : p.unit_type === "pack" ? `/${p.unit}` : ""}
-                    {" "}({formatQuantity(p.stock_quantity, p)} in stock)
+                    {stockOn ? ` (${formatQuantity(p.stock_quantity, p)} in stock)` : ""}
                   </Text>
                 </Pressable>
               ))}

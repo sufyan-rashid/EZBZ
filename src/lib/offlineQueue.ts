@@ -48,6 +48,9 @@ export type PendingCustomerPaymentPayload = {
   customerName: string;
   amount: number;
   method?: string;
+  // "udhaar" = money they owe, written on the khata; missing = a payment.
+  kind?: "payment" | "udhaar";
+  note?: string;
 };
 
 export type PendingItem<T> = {
@@ -248,7 +251,7 @@ export async function addPendingCustomerPayment(
   const items = await readQueue<PendingCustomerPaymentPayload>(key);
   const item: PendingItem<PendingCustomerPaymentPayload> = {
     local_id: genLocalId(),
-    local_label: `Payment — ${payload.customerName}`,
+    local_label: `${payload.kind === "udhaar" ? "Udhaar" : "Payment"} — ${payload.customerName}`,
     status: "pending",
     created_at: new Date().toISOString(),
     payload,
@@ -288,7 +291,9 @@ export async function getQueuedPaymentTotalForCustomer(
   let total = 0;
   for (const item of items) {
     if (item.status === "synced") continue;
-    if (item.payload.customerId === customerId) total += item.payload.amount;
+    // Udhaar waiting to sync raises what they owe, so it takes room off.
+    if (item.payload.customerId === customerId)
+      total += item.payload.kind === "udhaar" ? -item.payload.amount : item.payload.amount;
   }
   return total;
 }

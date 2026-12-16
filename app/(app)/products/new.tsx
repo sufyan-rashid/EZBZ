@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { useNetwork } from "../../../src/hooks/useNetwork";
 import { can } from "../../../src/lib/permissions";
 import { PriceFields } from "../../../src/components/price-fields";
@@ -25,6 +26,8 @@ const UNIT_TYPE_OPTIONS: { label: string; value: UnitType }[] = [
 
 export default function NewProduct() {
   const { business, permissions } = useBusiness();
+  // Without the stock module, stock isn't kept, so there is nothing to start with.
+  const stockOn = useSubscription().hasModule("stock");
   const { isConnected } = useNetwork();
   const router = useRouter();
   const [categories, setCategories] = useState<Category[]>([]);
@@ -208,6 +211,8 @@ export default function NewProduct() {
         sellingPrice={sellingPrice}
         onSellingPrice={setSellingPrice}
       />
+      {stockOn && (
+      <>
       <TextInput
         style={styles.input}
         placeholder={
@@ -225,15 +230,19 @@ export default function NewProduct() {
         Only for stock you already have. When a supplier delivers, use More → Purchases → + Purchase instead, so the
         stock isn&apos;t counted twice.
       </Text>
+      </>
+      )}
       {showMore ? (
         <>
-          <TextInput
-            style={styles.input}
-            placeholder="Low Stock Alert Threshold"
-            keyboardType="decimal-pad"
-            value={lowStockThreshold}
-            onChangeText={setLowStockThreshold}
-          />
+          {stockOn && (
+            <TextInput
+              style={styles.input}
+              placeholder="Low Stock Alert Threshold"
+              keyboardType="decimal-pad"
+              value={lowStockThreshold}
+              onChangeText={setLowStockThreshold}
+            />
+          )}
           <TextInput
             style={[styles.input, { height: 80 }]}
             placeholder="Description (optional)"

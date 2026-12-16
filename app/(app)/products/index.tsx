@@ -4,6 +4,7 @@ import { Text } from "../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { SearchInput } from "../../../src/components/search-input";
 import { SegmentedControl } from "../../../src/components/segmented-control";
 import { Button } from "../../../src/components/button";
@@ -42,6 +43,8 @@ const COLUMNS: Column[] = [
 
 export default function ProductsList() {
   const { business, permissions } = useBusiness();
+  // Without the stock module, stock isn't kept up to date, so it isn't shown.
+  const stockOn = useSubscription().hasModule("stock");
   const canView = can(permissions, "products", "view");
   const canAdd = can(permissions, "products", "add");
   const canEdit = can(permissions, "products", "edit");
@@ -129,6 +132,7 @@ export default function ProductsList() {
         </View>
       )}
 
+      {stockOn && (
       <SegmentedControl
         options={[
           { label: "All stock", value: "all" },
@@ -138,6 +142,7 @@ export default function ProductsList() {
         value={stockFilter}
         onChange={setStockFilter}
       />
+      )}
       {categories.length > 0 && (
         <SegmentedControl
           options={[{ label: "All", value: "" }, ...categories.map((c) => ({ label: c.name, value: c.id }))]}
@@ -153,7 +158,7 @@ export default function ProductsList() {
         data={shownProducts}
         keyExtractor={(item) => item.id}
         style={listStyles.card}
-        ListHeaderComponent={isDesktop && products.length > 0 ? <ListHeader columns={COLUMNS} /> : null}
+        ListHeaderComponent={isDesktop && products.length > 0 ? <ListHeader columns={stockOn ? COLUMNS : COLUMNS.slice(0, 2)} /> : null}
         ListEmptyComponent={
           <View style={listStyles.emptyBox}>
             <Text style={listStyles.emptyText}>{stockFilter === "all" ? "No products yet." : "No products here."}</Text>
@@ -172,10 +177,12 @@ export default function ProductsList() {
                   {item.sku ? <Text style={listStyles.secondary}>SKU {item.sku}</Text> : null}
                 </View>
                 <Cell flex={1.2} align="right" style={listStyles.amount}>{price}</Cell>
-                <Cell flex={1.4} align="right">{formatQuantity(item.stock_quantity, item)}</Cell>
-                <View style={{ flex: 1.2 }}>
-                  <StatusPill tone={status.tone} label={status.label} />
-                </View>
+                {stockOn && <Cell flex={1.4} align="right">{formatQuantity(item.stock_quantity, item)}</Cell>}
+                {stockOn && (
+                  <View style={{ flex: 1.2 }}>
+                    <StatusPill tone={status.tone} label={status.label} />
+                  </View>
+                )}
               </ListRow>
             );
           }
@@ -184,10 +191,10 @@ export default function ProductsList() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={listStyles.primary} numberOfLines={1}>{item.name}</Text>
                 <Text style={listStyles.secondary}>
-                  {price} · {formatQuantity(item.stock_quantity, item)} left
+                  {stockOn ? `${price} · ${formatQuantity(item.stock_quantity, item)} left` : price}
                 </Text>
               </View>
-              <StatusPill tone={status.tone} label={status.label} />
+              {stockOn && <StatusPill tone={status.tone} label={status.label} />}
             </ListRow>
           );
         }}

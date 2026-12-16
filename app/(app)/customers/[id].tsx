@@ -6,6 +6,7 @@ import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { useNetwork } from "../../../src/hooks/useNetwork";
 import { useOfflineSync } from "../../../src/hooks/useOfflineSync";
 import { addPendingCustomerPayment, getQueuedPaymentTotalForCustomer } from "../../../src/lib/offlineQueue";
@@ -22,6 +23,7 @@ type Order = {
   order_number: string;
   status: string;
   kind?: string;
+  notes?: string | null;
   total: number;
   amount_paid: number;
   credited_amount: number;
@@ -41,6 +43,9 @@ export default function CustomerProfile() {
   const { refresh: refreshOfflineSync } = useOfflineSync();
   const canEdit = can(permissions, "customers", "edit");
   const canDelete = can(permissions, "customers", "delete");
+  const { hasModule } = useSubscription();
+  // A khata-only shop has no sales; its udhaar is typed in here.
+  const sells = hasModule("sales") || hasModule("invoice");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -50,7 +55,7 @@ export default function CustomerProfile() {
   const [orders, setOrders] = useState<Order[]>([]);
   // Khata: every sale, payment and return credit in date order with the
   // running balance, like a paper ledger.
-  const [ledger, setLedger] = useState<{ key: string; at: string; label: string; debit: number; credit: number; balance: number }[]>([]);
+  const [ledger, setLedger] = useState<{ key: string; at: string; label: string; debit: number; credit: number; balance: number; orderId?: string }[]>([]);
   const [view, setView] = useState<"khata" | "orders">("khata");
   const [returnedTotal, setReturnedTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -64,8 +69,9 @@ export default function CustomerProfile() {
   // may see the khata but not every sale or payment would otherwise get a
   // wrong total worked out from the rows they can read.
   const [serverBalance, setServerBalance] = useState<{ due: number; advance: number } | null>(null);
-  const [oldUdhaar, setOldUdhaar] = useState("");
-  const [showOld, setShowOld] = useState(false);
+  const [udhaarAmount, setUdhaarAmount] = useState("");
+  const [udhaarNote, setUdhaarNote] = useState("");
+  const [savingUdhaar, setSavingUdhaar] = useState(false);
   const [payMethod, setPayMethod] = useState<"cash" | "online" | "bank">("cash");
   const [editing, setEditing] = useState(false);
 
@@ -83,7 +89,7 @@ export default function CustomerProfile() {
     }
     const { data: orderData, error: ordersError } = await supabase
       .from("orders")
-      .select("id, order_number, status, kind, total, amount_paid, credited_amount, created_at")
+      .select("id, order_number, status, kind, notes, total, amount_paid, credited_amount, created_at")
       .eq("customer_id", id)
       .order("created_at", { ascending: false });
     if (ordersError) console.log("Error fetching customer orders:", ordersError.message);
@@ -111,8 +117,9 @@ export default function CustomerProfile() {
     const rows = [
       ...live.map((o: any) => ({
         key: "o" + o.id,
+        orderId: o.id as string,
         at: o.created_at,
-        label: o.kind === "opening_balance" ? "Old udhaar" : `Sale ${o.order_number}`,
+        label: o.kind === "opening_balance" ? (o.notes ?? "Udhaar") : `Sale ${o.order_number}`,
         debit: Number(o.total),
         credit: 0,
       })),
@@ -238,18 +245,56 @@ export default function CustomerProfile() {
     );
   }
 
-  // Udhaar this customer already owed before the shop started using the app.
-  async function handleAddOldUdhaar() {
-    const amount = parseFloat(oldUdhaar);
+  // Udhaar given without a sale: goods taken, cash lent, or what they owed
+  // before the shop started using the app. The note shows in their khata.
+  async function handleGiveUdhaar() {
+    const amount = parseFloat(udhaarAmount);
     if (!(amount > 0)) return showAlert("Invalid amount", "Enter an amount more than 0.");
-    if (!isConnected) return showAlert("No internet", "Connect to the internet to add old udhaar.");
-    setRecordingPayment(true);
-    const { error } = await supabase.rpc("add_customer_opening_balance", { p_customer_id: id, p_amount: amount });
-    setRecordingPayment(false);
+    const note = udhaarNote.trim();
+    if (!isConnected) {
+      if (!business || !session) return;
+      setSavingUdhaar(true);
+      await addPendingCustomerPayment(business.id, session.user.id, {
+        customerId: id,
+        customerName: name,
+        amount,
+        kind: "udhaar",
+        note: note || "Udhaar",
+      });
+      await refreshOfflineSync();
+      setSavingUdhaar(false);
+      setUdhaarAmount("");
+      setUdhaarNote("");
+      return showAlert(
+        "Saved Offline",
+        "This udhaar is saved on this device and will be added to their khata once you're back online.",
+      );
+    }
+    setSavingUdhaar(true);
+    const { error } = await supabase.rpc("add_customer_opening_balance", {
+      p_customer_id: id,
+      p_amount: amount,
+      p_note: note || "Udhaar",
+    });
+    setSavingUdhaar(false);
     if (error) return showAlert("Error", error.message);
-    setOldUdhaar("");
-    setShowOld(false);
+    setUdhaarAmount("");
+    setUdhaarNote("");
     load();
+    const nowDue = Math.max(0, totalDue + amount - advance);
+    showAlert("Udhaar added", `${formatCurrency(amount)} added. Udhaar now: ${formatCurrency(nowDue)}.`, [
+      {
+        text: "Send on WhatsApp",
+        onPress: () => {
+          if (!phone.trim()) return showAlert("No phone number", "Add a phone number for this customer first.");
+          openWhatsApp(
+            phone.trim(),
+            `Assalam o Alaikum ${name}! ${business?.name ?? ""} ke khate mein ${formatCurrency(amount)} udhaar likha gaya${note ? ` (${note})` : ""}. Ab kul udhaar ${formatCurrency(nowDue)} hai. Shukriya!`,
+          );
+        },
+      },
+      { text: "OK" },
+    ]);
   }
 
   function handleRemindWhatsApp() {
@@ -348,10 +393,44 @@ export default function CustomerProfile() {
         >
           {totalDue > 0 ? formatCurrency(totalDue) : advance > 0 ? formatCurrency(advance) : "Settled"}
         </Text>
-        <Text style={styles.balanceSub}>
-          {`${totalOrders} sales · ${formatCurrency(totalSpent)}${lastOrder ? ` · last ${new Date(lastOrder).toLocaleDateString()}` : ""}`}
-        </Text>
+        {sells && (
+          <Text style={styles.balanceSub}>
+            {`${totalOrders} sales · ${formatCurrency(totalSpent)}${lastOrder ? ` · last ${new Date(lastOrder).toLocaleDateString()}` : ""}`}
+          </Text>
+        )}
       </View>
+
+      {canEdit && (
+        <View style={styles.paymentSection}>
+          <Text style={styles.historyTitle}>Udhaar given</Text>
+          <View style={styles.paymentRow}>
+            <TextInput
+              style={[styles.input, { flex: 1, minWidth: 0, marginRight: theme.spacing.sm, marginBottom: 0, fontSize: 18 }]}
+              placeholder="Amount (Rs.)"
+              keyboardType="decimal-pad"
+              value={udhaarAmount}
+              onChangeText={setUdhaarAmount}
+            />
+            <Button
+              title={savingUdhaar ? "Saving..." : isConnected ? "Add" : "Add (offline)"}
+              loading={savingUdhaar}
+              onPress={handleGiveUdhaar}
+            />
+          </View>
+          <TextInput
+            style={[styles.input, { marginTop: theme.spacing.sm, marginBottom: 0 }]}
+            placeholder="For what? (e.g. 2 bags of flour, old udhaar)"
+            value={udhaarNote}
+            onChangeText={setUdhaarNote}
+            maxLength={120}
+          />
+          <Text style={styles.paymentHint}>
+            {sells
+              ? "Sales on udhaar are added by themselves. Use this for anything else, like old udhaar or cash lent."
+              : "Write what they took and how much. It goes into their khata."}
+          </Text>
+        </View>
+      )}
 
       {canReceive && (
         <View style={styles.paymentSection}>
@@ -438,26 +517,6 @@ export default function CustomerProfile() {
             editable={canEdit}
           />
           {canEdit && <Button title={loading ? "Saving..." : "Save Changes"} onPress={handleSave} loading={loading} />}
-          {canEdit &&
-            (showOld ? (
-              <View style={{ marginTop: theme.spacing.md }}>
-                <Text style={styles.paymentHint}>Udhaar this customer owed before you started using the app.</Text>
-                <View style={styles.paymentRow}>
-                  <TextInput
-                    style={[styles.input, { flex: 1, minWidth: 0, marginRight: theme.spacing.sm, marginBottom: 0 }]}
-                    placeholder="Old udhaar (Rs.)"
-                    keyboardType="decimal-pad"
-                    value={oldUdhaar}
-                    onChangeText={setOldUdhaar}
-                  />
-                  <Button title="Add" size="sm" loading={recordingPayment} onPress={handleAddOldUdhaar} />
-                </View>
-              </View>
-            ) : (
-              <Pressable onPress={() => setShowOld(true)} style={{ marginTop: theme.spacing.md }} hitSlop={6}>
-                <Text style={{ color: theme.colors.primary, fontWeight: "600" }}>+ Add old udhaar</Text>
-              </Pressable>
-            ))}
           {canDelete && (
             <Pressable style={styles.deleteButton} onPress={handleDelete}>
               <Text style={styles.deleteButtonText}>Delete Customer</Text>
@@ -466,16 +525,20 @@ export default function CustomerProfile() {
         </View>
       )}
 
-      <View style={{ marginTop: theme.spacing.lg }}>
-        <SegmentedControl
-          options={[
-            { label: "Khata", value: "khata" },
-            { label: "Orders", value: "orders" },
-          ]}
-          value={view}
-          onChange={setView}
-        />
-      </View>
+      {sells ? (
+        <View style={{ marginTop: theme.spacing.lg }}>
+          <SegmentedControl
+            options={[
+              { label: "Khata", value: "khata" },
+              { label: "Orders", value: "orders" },
+            ]}
+            value={view}
+            onChange={setView}
+          />
+        </View>
+      ) : (
+        <Text style={[styles.historyTitle, { marginTop: theme.spacing.lg }]}>Khata</Text>
+      )}
       {view === "khata" &&
         (ledger.length === 0 ? (
           <Text style={styles.empty}>No entries yet.</Text>
@@ -483,12 +546,17 @@ export default function CustomerProfile() {
           <View style={styles.ledger}>
             <View style={styles.ledgerHead}>
               <Text style={[styles.ledgerCell, { flex: 2 }]}>Entry</Text>
-              <Text style={[styles.ledgerCell, styles.ledgerNum]}>Sale</Text>
+              <Text style={[styles.ledgerCell, styles.ledgerNum]}>{sells ? "Sale" : "Udhaar"}</Text>
               <Text style={[styles.ledgerCell, styles.ledgerNum]}>Paid</Text>
               <Text style={[styles.ledgerCell, styles.ledgerNum]}>Balance</Text>
             </View>
             {ledger.map((e) => (
-              <View key={e.key} style={styles.ledgerRow}>
+              <Pressable
+                key={e.key}
+                style={styles.ledgerRow}
+                disabled={!e.orderId}
+                onPress={() => e.orderId && router.push(`/(app)/orders/${e.orderId}`, { withAnchor: true })}
+              >
                 <View style={{ flex: 2 }}>
                   <Text style={{ color: theme.colors.text, fontSize: 13 }}>{e.label}</Text>
                   <Text style={{ color: theme.colors.muted, fontSize: 11 }}>{new Date(e.at).toLocaleDateString()}</Text>
@@ -498,7 +566,7 @@ export default function CustomerProfile() {
                 <Text style={[styles.ledgerCell, styles.ledgerNum, { fontWeight: "600", color: e.balance > 0 ? theme.colors.warning : theme.colors.text }]}>
                   {formatCurrency(e.balance)}
                 </Text>
-              </View>
+              </Pressable>
             ))}
           </View>
         ))}
@@ -514,7 +582,7 @@ export default function CustomerProfile() {
               style={styles.orderRow}
               onPress={() => router.push(`/(app)/orders/${o.id}`, { withAnchor: true })}
             >
-              <Text style={styles.orderText}>{o.kind === "opening_balance" ? "Old udhaar" : o.order_number}</Text>
+              <Text style={styles.orderText}>{o.kind === "opening_balance" ? (o.notes ?? "Udhaar") : o.order_number}</Text>
               <View style={{ alignItems: "flex-end" }}>
                 <Text style={styles.orderAmount}>{formatCurrency(o.total)}</Text>
                 {o.status === "cancelled" ? (

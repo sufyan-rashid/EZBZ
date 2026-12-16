@@ -82,6 +82,8 @@ export default function OrderDetail() {
 
   const credited = order ? Number(order.credited_amount ?? 0) : 0;
   const due = order ? Math.max(0, order.total - order.amount_paid - credited) : 0;
+  // An udhaar entry typed on the khata, not a sale.
+  const isUdhaar = !!order?.order_number.startsWith("OB-");
   const hasReturns = credited > 0 || items.some((i) => Number(i.returned_quantity) > 0);
   // Typed bill lines have no product, so they can't go back into stock.
   const canReturnMore = items.some((i) => i.products && Number(i.quantity) - Number(i.returned_quantity ?? 0) > 0);
@@ -138,9 +140,13 @@ export default function OrderDetail() {
   function handleCancelOrder() {
     if (!order) return;
     showAlert(
-      "Cancel this order?",
-      // A typed bill has no stock to put back.
-      items.every((i) => !i.products)
+      isUdhaar ? "Remove this udhaar?" : "Cancel this order?",
+      isUdhaar
+        ? order.amount_paid > 0
+          ? `It comes off their khata. The ${formatCurrency(order.amount_paid)} they already paid against it goes to their other udhaar, or stays with you as their advance. This cannot be undone.`
+          : "It comes off their khata. This cannot be undone."
+        : // A typed bill has no stock to put back.
+          items.every((i) => !i.products)
         ? order.amount_paid > 0
           ? `The ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
           : "This bill will be cancelled. This cannot be undone."
@@ -150,7 +156,7 @@ export default function OrderDetail() {
       [
         { text: "No", style: "cancel" },
         {
-          text: "Cancel Order",
+          text: isUdhaar ? "Remove" : "Cancel Order",
           style: "destructive",
           onPress: async () => {
             setCancelling(true);
@@ -218,7 +224,7 @@ export default function OrderDetail() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.orderNumber}>{order.order_number.startsWith("OB-") ? "Old udhaar" : order.order_number}</Text>
+      <Text style={styles.orderNumber}>{isUdhaar ? (order.notes ?? "Udhaar") : order.order_number}</Text>
       <Text
         style={[
           styles.status,
@@ -238,8 +244,8 @@ export default function OrderDetail() {
         </Text>
       )}
 
-      <Text style={styles.sectionTitle}>Items</Text>
-      {items.map((item) => {
+      {!isUdhaar && <Text style={styles.sectionTitle}>Items</Text>}
+      {!isUdhaar && items.map((item) => {
         const netQuantity = item.quantity - item.returned_quantity;
         const netSubtotal = netQuantity * item.unit_price;
         return (
@@ -266,6 +272,8 @@ export default function OrderDetail() {
       })}
 
       <View style={styles.summary}>
+        {!isUdhaar && (
+        <>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Subtotal</Text>
           <Text style={styles.summaryValue}>{formatCurrency(order.subtotal)}</Text>
@@ -274,14 +282,18 @@ export default function OrderDetail() {
           <Text style={styles.summaryLabel}>Discount</Text>
           <Text style={styles.summaryValue}>{formatCurrency(order.discount)}</Text>
         </View>
+        </>
+        )}
         <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabelBold}>Total</Text>
+          <Text style={styles.summaryLabelBold}>{isUdhaar ? "Udhaar" : "Total"}</Text>
           <Text style={styles.summaryValueBold}>{formatCurrency(order.total)}</Text>
         </View>
+        {!isUdhaar && (
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Payment Method</Text>
           <Text style={styles.summaryValue}>{PAYMENT_METHOD_LABELS[order.payment_method] ?? order.payment_method}</Text>
         </View>
+        )}
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Paid</Text>
           <Text style={styles.summaryValue}>{formatCurrency(order.amount_paid)}</Text>
@@ -302,8 +314,10 @@ export default function OrderDetail() {
         )}
       </View>
 
-      {order.notes ? <Text style={styles.notes}>Notes: {order.notes}</Text> : null}
+      {order.notes && !isUdhaar ? <Text style={styles.notes}>Notes: {order.notes}</Text> : null}
 
+      {!isUdhaar && (
+      <>
       <Button
         title="Print A4 Invoice"
         variant="outline"
@@ -320,6 +334,8 @@ export default function OrderDetail() {
         style={{ marginTop: theme.spacing.sm }}
       />
       <Button title="WhatsApp bill" variant="outline" onPress={shareBill} style={{ marginTop: theme.spacing.sm }} />
+      </>
+      )}
       {order.status === "completed" && canReturnMore && can(permissions, "returns", "add") && (
         <Button
           title="Return items"
@@ -331,7 +347,7 @@ export default function OrderDetail() {
 
       {order.status === "completed" && !hasReturns && can(permissions, "orders", "delete") && (
         <Button
-          title="Cancel Order"
+          title={isUdhaar ? "Remove this udhaar" : "Cancel Order"}
           variant="outline"
           style={{ borderColor: theme.colors.error, marginTop: theme.spacing.md }}
           textStyle={{ color: theme.colors.error }}

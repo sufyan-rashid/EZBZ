@@ -249,7 +249,7 @@ export default function PendingSync() {
 
           {payments.length > 0 && (
             <>
-              <Text style={styles.sectionTitle}>Customer Payments ({payments.length})</Text>
+              <Text style={styles.sectionTitle}>Khata: payments and udhaar ({payments.length})</Text>
               {payments.map((item) => (
                 <View key={item.local_id} style={styles.card}>
                   <View style={styles.cardHeader}>
