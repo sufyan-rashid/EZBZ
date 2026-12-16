@@ -55,7 +55,7 @@ export default function BusinessInfo() {
       />
       <TextInput
         style={styles.input}
-        placeholder="Category (e.g. Clothing, Jewelry)"
+        placeholder="Shop type (e.g. Kiryana, Medical store)"
         value={category}
         onChangeText={setCategory}
       />

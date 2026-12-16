@@ -44,6 +44,7 @@ export default function OrdersList() {
   const canAdd = can(permissions, "orders", "add");
   const isDesktop = useIsDesktop();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "today" | "week" | "udhaar" | "cancelled">("all");
 
@@ -59,6 +60,7 @@ export default function OrdersList() {
     const { data, error } = await query;
     if (error) console.log("Error fetching orders:", error.message);
     setOrders((data as any) ?? []);
+    setLoaded(true);
   }, [business?.id]);
 
   // Search by order number or customer, and quick filters, on the loaded list.
@@ -133,8 +135,19 @@ export default function OrdersList() {
         data={visibleOrders}
         keyExtractor={(item) => item.id}
         style={listStyles.card}
+        // Room under the last row so the floating New sale button never covers it.
+        contentContainerStyle={isDesktop ? undefined : { paddingBottom: 80 }}
         ListHeaderComponent={isDesktop && orders.length > 0 ? <ListHeader columns={COLUMNS} /> : null}
         ListEmptyComponent={
+          !loaded ? (
+            <View style={listStyles.emptyBox}>
+              <Text style={listStyles.emptyText}>Loading…</Text>
+            </View>
+          ) : orders.length > 0 ? (
+            <View style={listStyles.emptyBox}>
+              <Text style={listStyles.emptyText}>No orders match.</Text>
+            </View>
+          ) : (
           <View style={listStyles.emptyBox}>
             <Text style={listStyles.emptyText}>No orders yet.</Text>
             {canAdd && (
@@ -144,6 +157,7 @@ export default function OrdersList() {
               />
             )}
           </View>
+          )
         }
         renderItem={({ item }) => {
           const due = Math.max(0, item.total - item.amount_paid - Number(item.credited_amount ?? 0));

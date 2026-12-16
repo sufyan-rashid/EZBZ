@@ -5,6 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import { normalizePakistaniPhone } from "../../../src/lib/whatsapp";
 import { supabase } from "../../../src/lib/supabase";
+import { fetchAll } from "../../../src/lib/fetchAll";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useSubscription } from "../../../src/hooks/useSubscription";
@@ -149,6 +150,7 @@ export default function NewOrder() {
   const [held, setHeld] = useState<HeldSale[]>([]);
   const [showHeld, setShowHeld] = useState(false);
   const [topIds, setTopIds] = useState<string[]>([]);
+  const [showDraftNote, setShowDraftNote] = useState(false);
   const draftRestored = useRef(false);
 
   const heldKey = business && session ? `held_sales_${business.id}_${session.user.id}` : null;
@@ -251,7 +253,8 @@ export default function NewOrder() {
         if (draft.amountPaid) setAmountPaid(draft.amountPaid);
         if (draft.amountPaidTouched) setAmountPaidTouched(draft.amountPaidTouched);
         if (draft.notes) setNotes(draft.notes);
-        if (draft.cart?.length) showAlert("Draft Restored", "Your unsaved order from before was restored.");
+        // A quiet line on the screen instead of a popup that has to be closed.
+        if (draft.cart?.length) setShowDraftNote(true);
       } catch {}
     });
   }, [business?.id, session?.user.id]);
@@ -317,12 +320,14 @@ export default function NewOrder() {
     loadCustomers();
     if (!business) return;
     cachedRead(`sale_products_${business.id}`, () =>
-      supabase
-        .from("products")
-        .select("id, name, sku, selling_price, stock_quantity, unit_type, unit, pack_size, pack_price")
-        .eq("business_id", business.id)
-        .eq("is_active", true)
-        .order("name"),
+      fetchAll<Product>(() =>
+        supabase
+          .from("products")
+          .select("id, name, sku, selling_price, stock_quantity, unit_type, unit, pack_size, pack_price")
+          .eq("business_id", business.id)
+          .eq("is_active", true)
+          .order("name"),
+      ),
     ).then(({ data, error }) => {
       if (error) console.log("Error fetching products:", (error as any)?.message ?? error);
       setProducts((data as Product[] | null) ?? []);
@@ -541,6 +546,14 @@ export default function NewOrder() {
   }
 
   const validCart = cart.filter((c) => c.quantity > 0);
+  // One-tap buttons: best sellers first, then other products to fill the
+  // row, so a new shop gets them too. Sold-out ones are left out.
+  const tileCount = isDesktop ? 12 : 9;
+  const bestSellers = topIds.map((id) => products.find((p) => p.id === id)).filter((p): p is Product => !!p);
+  const quickTiles = [
+    ...bestSellers,
+    ...products.filter((p) => !topIds.includes(p.id) && (!stockOn || p.stock_quantity > 0)),
+  ].slice(0, tileCount);
   const subtotal = validCart.reduce((sum, c) => sum + cartItemSubtotal(c), 0);
   const discountTyped = parseFloat(discountValue) || 0;
   const discountNum = discountType === "flat" ? Math.min(discountTyped, subtotal) : discountTyped;
@@ -883,9 +896,39 @@ export default function NewOrder() {
     }
   }
 
+  // On a phone the total and Save stay in view at the bottom, so a quick sale
+  // is: tap the product, tap Save.
+  const stickySave = !isDesktop && validCart.length > 0;
+  const payLine =
+    changeDue > 0.005
+      ? { text: `Give back: ${formatCurrency(changeDue)}`, color: theme.colors.text }
+      : due > 0.005
+        ? { text: `Udhaar on this bill: ${formatCurrency(due)}`, color: theme.colors.warning }
+        : extraKept > 0.005
+          ? { text: `${formatCurrency(extraKept)} goes to their khata`, color: theme.colors.success }
+          : { text: "Paid in full", color: theme.colors.success };
+
   return (
-    <ScrollView contentContainerStyle={[styles.container, isDesktop && styles.desktopContainer]}>
+    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <ScrollView
+      contentContainerStyle={[styles.container, isDesktop && styles.desktopContainer, stickySave && { paddingBottom: 120 }]}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={isDesktop ? styles.columnLeft : undefined}>
+      {showDraftNote && cart.length > 0 && (
+        <View style={styles.draftBar}>
+          <Text style={styles.draftText}>Your unfinished sale is back</Text>
+          <Pressable
+            hitSlop={8}
+            onPress={() => {
+              resetFormForNextSale();
+              setShowDraftNote(false);
+            }}
+          >
+            <Text style={styles.draftAction}>Start over</Text>
+          </Pressable>
+        </View>
+      )}
       {lastSale && (
         <View style={styles.savedCard}>
           <Text style={styles.savedTitle}>{`Sale saved · ${lastSale.number}`}</Text>
@@ -1143,13 +1186,9 @@ export default function NewOrder() {
             onScan={handleBarcode}
             summary={{ items: validCart.length, total: formatCurrency(subtotal) }}
           />
-          {search.length === 0 && topIds.length > 0 && (
+          {search.length === 0 && quickTiles.length > 0 && (
             <View style={styles.tiles}>
-              {topIds
-                .map((id) => products.find((p) => p.id === id))
-                .filter((p): p is Product => !!p)
-                .slice(0, isDesktop ? 12 : 8)
-                .map((p) => (
+              {quickTiles.map((p) => (
                   <Pressable key={p.id} style={styles.tile} onPress={() => addToCart(p)}>
                     <Text style={styles.tileName} numberOfLines={2}>{p.name}</Text>
                     <Text style={styles.tilePrice}>{formatCurrency(p.selling_price)}</Text>
@@ -1201,7 +1240,9 @@ export default function NewOrder() {
 
               <View style={styles.cartRowBottom}>
                 <View>
-                  <Text style={styles.cartSubtotal}>{formatCurrency(subtotalAmt)}</Text>
+                  {item.quantity !== 1 || !salesRules.price || item.unit_type === "pack" ? (
+                    <Text style={styles.cartSubtotal}>{formatCurrency(subtotalAmt)}</Text>
+                  ) : null}
                   {salesRules.price && item.unit_type !== "pack" && (
                     <View style={styles.priceRow}>
                       <Text style={styles.priceLabel}>Rs.</Text>
@@ -1406,6 +1447,7 @@ export default function NewOrder() {
           />
         </View>
       )}
+      {!stickySave && (
       <View style={{ flexDirection: "row", gap: 8, marginTop: theme.spacing.sm }}>
         <Button
           title={saving ? "Saving..." : isConnected ? "Save sale" : "Save sale (offline)"}
@@ -1415,6 +1457,7 @@ export default function NewOrder() {
         />
         {cart.length > 0 && <Button title="Hold" variant="outline" onPress={holdSale} />}
       </View>
+      )}
 
       {!isConnected && (
         <Text style={styles.hint}>
@@ -1423,10 +1466,52 @@ export default function NewOrder() {
       )}
       </View>
     </ScrollView>
+    {stickySave && (
+      <View style={styles.saveBar}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.saveBarTotal} numberOfLines={1}>{formatCurrency(total)}</Text>
+          <Text style={[styles.saveBarSub, { color: payLine.color }]} numberOfLines={1}>{payLine.text}</Text>
+        </View>
+        <Button title="Hold" variant="outline" onPress={holdSale} />
+        <Button
+          title={saving ? "Saving..." : isConnected ? "Save sale" : "Save (offline)"}
+          onPress={() => handleSave()}
+          loading={saving}
+          style={{ minWidth: 128 }}
+        />
+      </View>
+    )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  draftBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    padding: 12,
+    marginBottom: theme.spacing.md,
+    borderRadius: 10,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  draftText: { flex: 1, color: theme.colors.text, fontSize: 14 },
+  draftAction: { color: theme.colors.primary, fontWeight: "600", fontSize: 14 },
+  saveBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: 12,
+    backgroundColor: theme.colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
+  saveBarTotal: { fontSize: 20, fontWeight: "700", color: theme.colors.text },
+  saveBarSub: { fontSize: 13, fontWeight: "600", marginTop: 2 },
   removeDiscount: { color: theme.colors.error, fontSize: 12, fontWeight: "600" },
   linkTitle: { fontWeight: "700", color: theme.colors.text, marginBottom: theme.spacing.sm },
   linkRow: {
@@ -1457,7 +1542,7 @@ const styles = StyleSheet.create({
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: theme.spacing.md },
   tile: {
     width: "31%",
-    minHeight: 64,
+    minHeight: 72,
     borderWidth: 1,
     borderColor: theme.colors.border,
     borderRadius: 10,
@@ -1465,8 +1550,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     justifyContent: "space-between",
   },
-  tileName: { color: theme.colors.text, fontSize: 13, fontWeight: "500" },
-  tilePrice: { color: theme.colors.muted, fontSize: 12, marginTop: 4 },
+  tileName: { color: theme.colors.text, fontSize: 14, fontWeight: "600" },
+  tilePrice: { color: theme.colors.textSecondary, fontSize: 13, marginTop: 4 },
   fieldHint: { color: theme.colors.muted, fontSize: 13, marginTop: -8, marginBottom: theme.spacing.md },
   priceRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
   priceLabel: { color: theme.colors.muted, fontSize: 12 },

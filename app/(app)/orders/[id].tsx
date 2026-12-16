@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, StyleSheet, ScrollView } from "react-native";
+import { View, StyleSheet, ScrollView, Pressable } from "react-native";
 import { Text, TextInput } from "../../../src/components/translated";
 import { useLocalSearchParams, useFocusEffect, useRouter } from "expo-router";
 import { Linking } from "react-native";
@@ -314,26 +314,49 @@ export default function OrderDetail() {
         )}
       </View>
 
+      {due > 0 && order.status !== "cancelled" && can(permissions, "orders", "edit") && (
+        <View style={styles.paymentSection}>
+          <Text style={styles.sectionTitle}>{`Udhaar left: ${formatCurrency(due)}`}</Text>
+          <Pressable onPress={() => setPaymentAmount(String(due))} hitSlop={6} style={{ marginBottom: theme.spacing.sm }}>
+            <Text style={styles.fullLink}>{`Paid all: ${formatCurrency(due)}`}</Text>
+          </Pressable>
+          <View style={styles.paymentRow}>
+            <TextInput
+              style={[styles.input, { flex: 1, marginRight: theme.spacing.sm, fontSize: 18 }]}
+              placeholder="Amount received (Rs.)"
+              keyboardType="decimal-pad"
+              value={paymentAmount}
+              onChangeText={setPaymentAmount}
+            />
+            <Button
+              title={recordingPayment ? "Saving..." : "Save"}
+              loading={recordingPayment}
+              onPress={handleRecordPayment}
+            />
+          </View>
+        </View>
+      )}
       {order.notes && !isUdhaar ? <Text style={styles.notes}>Notes: {order.notes}</Text> : null}
 
       {!isUdhaar && (
       <>
-      <Button
-        title="Print A4 Invoice"
-        variant="outline"
-        loading={printing}
-        onPress={() => handlePrint("a4")}
-        style={{ marginTop: theme.spacing.lg }}
-      />
-
-      <Button
-        title="Print Thermal Invoice"
-        variant="outline"
-        loading={printing}
-        onPress={() => handlePrint("thermal")}
-        style={{ marginTop: theme.spacing.sm }}
-      />
-      <Button title="WhatsApp bill" variant="outline" onPress={shareBill} style={{ marginTop: theme.spacing.sm }} />
+      {/* One print button that asks the size, instead of two look-alike buttons. */}
+      <View style={{ flexDirection: "row", gap: theme.spacing.sm, marginTop: theme.spacing.lg }}>
+        <Button title="WhatsApp bill" onPress={shareBill} style={{ flex: 1, backgroundColor: "#25D366" }} />
+        <Button
+          title="Print bill"
+          variant="outline"
+          loading={printing}
+          style={{ flex: 1 }}
+          onPress={() =>
+            showAlert("Print bill", "Which size?", [
+              { text: "Small (thermal)", onPress: () => handlePrint("thermal") },
+              { text: "Full page (A4)", onPress: () => handlePrint("a4") },
+              { text: "Cancel", style: "cancel" },
+            ])
+          }
+        />
+      </View>
       </>
       )}
       {order.status === "completed" && canReturnMore && can(permissions, "returns", "add") && (
@@ -349,33 +372,13 @@ export default function OrderDetail() {
         <Button
           title={isUdhaar ? "Remove this udhaar" : "Cancel Order"}
           variant="outline"
-          style={{ borderColor: theme.colors.error, marginTop: theme.spacing.md }}
+          style={{ borderColor: theme.colors.error, marginTop: theme.spacing.xl }}
           textStyle={{ color: theme.colors.error }}
           loading={cancelling}
           onPress={handleCancelOrder}
         />
       )}
 
-      {due > 0 && order.status !== "cancelled" && can(permissions, "orders", "edit") && (
-        <View style={styles.paymentSection}>
-          <Text style={styles.sectionTitle}>Record Payment</Text>
-          <View style={styles.paymentRow}>
-            <TextInput
-              style={[styles.input, { flex: 1, marginRight: theme.spacing.sm }]}
-              placeholder={`Up to ${formatCurrency(due)}`}
-              keyboardType="decimal-pad"
-              value={paymentAmount}
-              onChangeText={setPaymentAmount}
-            />
-            <Button
-              title={recordingPayment ? "Saving..." : "Add"}
-              size="sm"
-              loading={recordingPayment}
-              onPress={handleRecordPayment}
-            />
-          </View>
-        </View>
-      )}
     </ScrollView>
   );
 }
@@ -394,6 +397,7 @@ const styles = StyleSheet.create({
   date: { color: theme.colors.muted, fontSize: 12, marginTop: 2 },
   meta: { color: theme.colors.muted, fontSize: 12, marginTop: 2, marginBottom: theme.spacing.md },
   sectionTitle: { fontSize: 16, fontWeight: "700", color: theme.colors.text, marginBottom: theme.spacing.sm },
+  fullLink: { color: theme.colors.primary, fontWeight: "600", fontSize: 14 },
   itemRow: {
     flexDirection: "row",
     justifyContent: "space-between",

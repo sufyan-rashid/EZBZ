@@ -35,9 +35,9 @@ export function DangerZone({
   }
 
   return (
-    <details className="drawer-section danger-zone">
+    <details className="block danger-zone">
       <summary>{title}</summary>
-      <p className="muted">{description}</p>
+      <p className="hint">{description}</p>
       {warning && <p className="error">{warning}</p>}
       <form onSubmit={submit} className="form-grid">
         <label className="full">

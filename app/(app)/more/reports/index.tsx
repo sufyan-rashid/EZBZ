@@ -244,7 +244,7 @@ export default function Reports() {
               </>
             )}
             <Row label="Orders" value={String(report.order_count)} />
-            <Row label="Average Order Value" value={formatCurrency(report.avg_order_value)} />
+            <Row label="Average bill" value={formatCurrency(report.avg_order_value)} />
           </View>
 
           {purchases && (Number(purchases.purchases) > 0 || Number(purchases.owed_to_suppliers ?? 0) > 0) && (
@@ -268,12 +268,12 @@ export default function Reports() {
 
           <Text style={styles.sectionTitle}>Profit</Text>
           <View style={styles.card}>
-            <Row label="Revenue" value={formatCurrency(report.revenue)} />
-            <Row label="COGS" value={formatCurrency(report.cogs)} />
-            <Row label="Gross Profit" value={formatCurrency(report.gross_profit)} />
+            <Row label="Sales money" value={formatCurrency(report.revenue)} />
+            <Row label="Cost of what you sold" value={formatCurrency(report.cogs)} />
+            <Row label="Profit on goods" value={formatCurrency(report.gross_profit)} />
             <Row label="Expenses" value={formatCurrency(report.expenses)} />
             <Row label="Stock Loss (damaged / expired / lost)" value={formatCurrency(report.stock_loss ?? 0)} />
-            <Row label="Net Profit" value={formatCurrency(report.net_profit)} bold />
+            <Row label="Profit after expenses" value={formatCurrency(report.net_profit)} bold />
           </View>
           {Number(report.products_missing_cost ?? 0) > 0 && (
             <Text style={styles.warning}>

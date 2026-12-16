@@ -213,6 +213,13 @@ export default function NewProduct() {
       />
       {stockOn && (
       <>
+      <Text style={styles.fieldLabel}>
+        {unitType === "weight"
+          ? `How much do you have now? (${weightUnit})`
+          : unitType === "pack"
+            ? `How many ${packUnitLabel.trim() || "units"} do you have now?`
+            : "How many do you have now?"}
+      </Text>
       <TextInput
         style={styles.input}
         placeholder={
@@ -227,8 +234,7 @@ export default function NewProduct() {
         onChangeText={setStock}
       />
       <Text style={{ color: theme.colors.muted, fontSize: 13, marginTop: -8, marginBottom: theme.spacing.md }}>
-        Only for stock you already have. When a supplier delivers, use More → Purchases → + Purchase instead, so the
-        stock isn&apos;t counted twice.
+        Only what is on your shelf today. New deliveries go in Purchases, so nothing is counted twice.
       </Text>
       </>
       )}
@@ -286,6 +292,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
   },
   label: { color: theme.colors.muted, marginBottom: theme.spacing.xs },
+  fieldLabel: { fontSize: 14, fontWeight: "600", color: theme.colors.text, marginBottom: 6 },
   hint: { color: theme.colors.muted, fontSize: 11, marginTop: -theme.spacing.sm, marginBottom: theme.spacing.md },
   pickerWrapper: {
     borderWidth: 1,

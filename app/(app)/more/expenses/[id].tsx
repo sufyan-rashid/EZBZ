@@ -65,7 +65,6 @@ export default function EditExpense() {
 
   async function handleSave() {
     const amountNum = parseFloat(amount);
-    if (!title.trim()) return showAlert("Missing info", "Title is required.");
     if (isNaN(amountNum) || amountNum <= 0)
       return showAlert("Invalid amount", "Amount must be greater than 0.");
 
@@ -73,7 +72,7 @@ export default function EditExpense() {
     const { error } = await supabase
       .from("expenses")
       .update({
-        title: title.trim(),
+        title: title.trim() || category,
         category,
         amount: amountNum,
         date,
@@ -114,7 +113,7 @@ export default function EditExpense() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <TextInput style={styles.input} placeholder="Title *" value={title} onChangeText={setTitle} editable={canEdit} />
+      <TextInput style={styles.input} placeholder="What for? (optional)" value={title} onChangeText={setTitle} editable={canEdit} />
 
       <Text style={styles.label}>Category</Text>
       <SegmentedControl options={CATEGORY_OPTIONS} value={category} onChange={canEdit ? setCategory : () => {}} />

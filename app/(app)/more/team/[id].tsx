@@ -114,6 +114,16 @@ export default function EditTeamMember() {
     );
   }
 
+  // Owners can always do everything; there is nothing to pick for them.
+  if (role === "Owner") {
+    return (
+      <View style={styles.centered}>
+        <Text style={styles.name}>{name}</Text>
+        <Text style={{ color: theme.colors.muted, marginTop: theme.spacing.sm }}>Owners have full access.</Text>
+      </View>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.name}>{name}</Text>

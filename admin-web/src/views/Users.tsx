@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { UserRow } from "../lib/types";
 import { fmtDate, relDays } from "../lib/format";
 import { downloadCsv } from "../lib/csv";
+import { Icon } from "./Icon";
 
 const FILTERS = ["all", "owners", "staff", "none"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -28,49 +29,43 @@ export function Users({ users, onOpen }: { users: UserRow[]; onOpen: (userId: st
     return users.filter(
       (u) =>
         matches(u, filter) &&
-        (!q ||
-          [u.full_name, u.email, ...u.businesses.map((b) => b.name)].some((v) => (v ?? "").toLowerCase().includes(q))),
+        (!q || [u.full_name, u.email, ...u.businesses.map((b) => b.name)].some((v) => (v ?? "").toLowerCase().includes(q))),
     );
   }, [users, query, filter]);
 
   return (
-    <section className="card section">
+    <section className="card flush">
       <div className="toolbar">
-        <div className="toolbar-row">
-          <span className="muted small">{visible.length} shown</span>
-          <button
-            className="btn small"
-            onClick={() =>
-              downloadCsv(
-                "ezbz-users.csv",
-                ["Name", "Email", "Businesses", "App version", "Platform", "Last seen", "Joined"],
-                visible.map((u) => [
-                  u.full_name, u.email, u.businesses.map((b) => `${b.name} (${b.role})`).join("; "),
-                  u.app_version, u.platform, u.last_seen_at?.slice(0, 10), u.created_at.slice(0, 10),
-                ]),
-              )
-            }
-          >
-            Export CSV
-          </button>
-        </div>
-        <input
-          className="search"
-          placeholder="Search name, email or business"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <div className="chips">
+        <label className="search">
+          <Icon name="search" />
+          <input placeholder="Search" aria-label="Search name, email or business" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <div className="seg">
           {FILTERS.map((f) => (
-            <button key={f} className={`chip${filter === f ? " active" : ""}`} onClick={() => setFilter(f)}>
-              {FILTER_LABEL[f]} <span>{users.filter((u) => matches(u, f)).length}</span>
+            <button key={f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>
+              {FILTER_LABEL[f]} <span className="count">{users.filter((u) => matches(u, f)).length}</span>
             </button>
           ))}
         </div>
+        <button
+          className="btn sm ghost push"
+          onClick={() =>
+            downloadCsv(
+              "ezbz-users.csv",
+              ["Name", "Email", "Businesses", "App version", "Platform", "Last seen", "Joined"],
+              visible.map((u) => [
+                u.full_name, u.email, u.businesses.map((b) => `${b.name} (${b.role})`).join("; "),
+                u.app_version, u.platform, u.last_seen_at?.slice(0, 10), u.created_at.slice(0, 10),
+              ]),
+            )
+          }
+        >
+          <Icon name="download" /> Export
+        </button>
       </div>
 
       {visible.length === 0 ? (
-        <p className="muted">No users match.</p>
+        <p className="empty">No users match</p>
       ) : (
         <table className="table">
           <thead>
@@ -84,15 +79,12 @@ export function Users({ users, onOpen }: { users: UserRow[]; onOpen: (userId: st
           </thead>
           <tbody>
             {visible.map((u) => (
-              <tr
-                key={u.user_id}
-                onClick={() => onOpen(u.user_id)}
-                tabIndex={0}
-                onKeyDown={(e) => e.key === "Enter" && onOpen(u.user_id)}
-              >
+              <tr key={u.user_id} onClick={() => onOpen(u.user_id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpen(u.user_id)}>
                 <td data-label="User">
-                  <strong>{u.full_name || "—"}</strong>
-                  {u.is_platform_admin && <span className="badge pending" style={{ marginLeft: 6 }}>Admin</span>}
+                  <div>
+                    {u.full_name || "—"}
+                    {u.is_platform_admin && <span className="tag">Admin</span>}
+                  </div>
                   <div className="muted small">
                     {u.email}
                     {!u.email_confirmed && " · email not confirmed"}
@@ -102,25 +94,23 @@ export function Users({ users, onOpen }: { users: UserRow[]; onOpen: (userId: st
                   {u.businesses.length === 0 ? (
                     <span className="muted">None</span>
                   ) : (
-                    <div className="chips">
-                      {u.businesses.map((b) => (
-                        <span key={b.business_id} className="chip static">
-                          {b.name} <span>{b.role}</span>
-                        </span>
-                      ))}
-                    </div>
+                    u.businesses.map((b) => (
+                      <div key={b.business_id}>
+                        {b.name} <span className="muted small">{b.role}</span>
+                      </div>
+                    ))
                   )}
                 </td>
                 <td data-label="Joined">
-                  {fmtDate(u.created_at)}
+                  <div>{fmtDate(u.created_at)}</div>
                   <div className="muted small">{relDays(u.created_at)}</div>
                 </td>
                 <td data-label="Last login">
-                  {fmtDate(u.last_sign_in_at)}
+                  <div>{fmtDate(u.last_sign_in_at)}</div>
                   <div className="muted small">{relDays(u.last_sign_in_at)}</div>
                 </td>
                 <td data-label="App">
-                  {u.app_version ? `v${u.app_version}` : <span className="muted">Old / unknown</span>}
+                  {u.app_version ? <span className="fig">v{u.app_version}</span> : <span className="muted">Old or unknown</span>}
                   <div className="muted small">{u.platform ?? ""}</div>
                 </td>
               </tr>

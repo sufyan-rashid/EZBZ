@@ -89,6 +89,8 @@ export default function Dashboard() {
   const [chartData, setChartData] = useState<ChartDay[]>([]);
   const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
   const [lowStockCount, setLowStockCount] = useState(0);
+  const [lowStockLoaded, setLowStockLoaded] = useState(false);
+  const [recentLoaded, setRecentLoaded] = useState(false);
   // Medicine batches still in stock that expire within the shop's alert time.
   const [expiring, setExpiring] = useState({ soon: 0, expired: 0 });
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
@@ -106,7 +108,12 @@ export default function Dashboard() {
     // This month's copies of repeating expenses (rent, salary) appear on their day.
     if (can(permissions, "expenses", "add")) await supabase.rpc("create_due_recurring_expenses", { p_business_id: business.id });
 
-    if (role === "Owner") {
+    // Everything below is independent, so it loads together instead of one
+    // request after another (much faster on a slow phone connection).
+    const tasks: Promise<unknown>[] = [];
+    const task = (fn: () => Promise<unknown>) => tasks.push(fn().catch((e) => console.log("Dashboard load:", e?.message ?? e)));
+
+    if (role === "Owner") task(async () => {
       const [pc, cc, mc, oc] = await Promise.all([
         supabase.from("products").select("id", { count: "exact", head: true }).eq("business_id", business.id),
         supabase.from("customers").select("id", { count: "exact", head: true }).eq("business_id", business.id),
@@ -119,74 +126,88 @@ export default function Dashboard() {
       } catch {
         setSetupHidden(false);
       }
-    }
-
-    const { data: statsData, error: statsError } = await supabase.rpc("get_dashboard_stats", {
-      p_business_id: business.id,
     });
-    if (statsError) console.log("Error fetching dashboard stats:", statsError.message);
-    if (statsData && statsData[0]) setStats(statsData[0]);
 
-    const { data: chart, error: chartError } = await supabase.rpc("get_sales_chart", {
-      p_business_id: business.id,
-      p_days: chartDays,
-    });
-    if (chartError) console.log("Error fetching sales chart:", chartError.message);
-    setChartData(chart ?? []);
-
-    const { data: lowStockData, error: lowStockError } = !tracksStock
-      ? { data: [], error: null }
-      : await supabase
-      .from("products")
-      .select("id, name, stock_quantity, low_stock_threshold")
-      .eq("business_id", business.id)
-      .eq("is_active", true)
-      .order("stock_quantity", { ascending: true })
-      .limit(20);
-    if (lowStockError) console.log("Error fetching low stock products:", lowStockError.message);
-    const allLowStock = (lowStockData ?? []).filter((p) => p.stock_quantity <= p.low_stock_threshold);
-    setLowStockCount(allLowStock.length);
-    setLowStock(allLowStock.slice(0, 5));
-
-    if (business.track_expiry) {
-      const { data: batches } = await supabase.rpc("get_batch_stock", { p_business_id: business.id });
-      const live = ((batches as BatchRow[] | null) ?? []).filter((b) => Number(b.remaining) > 0);
-      const alertDays = business.expiry_alert_days ?? 180;
-      setExpiring({
-        expired: live.filter((b) => daysLeft(b.expiry_date) < 0).length,
-        soon: live.filter((b) => daysLeft(b.expiry_date) >= 0 && daysLeft(b.expiry_date) <= alertDays).length,
+    task(async () => {
+      const { data: statsData, error: statsError } = await supabase.rpc("get_dashboard_stats", {
+        p_business_id: business.id,
       });
-    } else {
-      setExpiring({ soon: 0, expired: 0 });
-    }
+      if (statsError) console.log("Error fetching dashboard stats:", statsError.message);
+      if (statsData && statsData[0]) setStats(statsData[0]);
+    });
 
-    const { data: recentData, error: recentError } = await supabase
-      .from("orders")
-      .select("id, order_number, status, total, customers(name)")
-      .eq("business_id", business.id)
-      .order("created_at", { ascending: false })
-      .limit(5);
-    if (recentError) console.log("Error fetching recent orders:", recentError.message);
-    setRecentOrders((recentData as any) ?? []);
+    task(async () => {
+      const { data: chart, error: chartError } = await supabase.rpc("get_sales_chart", {
+        p_business_id: business.id,
+        p_days: chartDays,
+      });
+      if (chartError) console.log("Error fetching sales chart:", chartError.message);
+      setChartData(chart ?? []);
+    });
 
-    const { data: news } = await supabase
-      .from("announcements")
-      .select("id, title, body")
-      .order("created_at", { ascending: false })
-      .limit(3);
-    setAnnouncements((news as Announcement[] | null) ?? []);
-    try {
-      setDismissed(JSON.parse((await AsyncStorage.getItem(DISMISSED_KEY)) ?? "[]"));
-    } catch {
-      setDismissed([]);
-    }
+    task(async () => {
+      const { data: lowStockData, error: lowStockError } = !tracksStock
+        ? { data: [], error: null }
+        : await supabase
+        .from("products")
+        .select("id, name, stock_quantity, low_stock_threshold")
+        .eq("business_id", business.id)
+        .eq("is_active", true)
+        .order("stock_quantity", { ascending: true })
+        .limit(20);
+      if (lowStockError) console.log("Error fetching low stock products:", lowStockError.message);
+      const allLowStock = (lowStockData ?? []).filter((p) => p.stock_quantity <= p.low_stock_threshold);
+      setLowStockCount(allLowStock.length);
+      setLowStock(allLowStock.slice(0, 5));
+      setLowStockLoaded(true);
+    });
 
-    if (can(permissions, "purchases", "view")) {
+    task(async () => {
+      if (business.track_expiry) {
+        const { data: batches } = await supabase.rpc("get_batch_stock", { p_business_id: business.id });
+        const live = ((batches as BatchRow[] | null) ?? []).filter((b) => Number(b.remaining) > 0);
+        const alertDays = business.expiry_alert_days ?? 180;
+        setExpiring({
+          expired: live.filter((b) => daysLeft(b.expiry_date) < 0).length,
+          soon: live.filter((b) => daysLeft(b.expiry_date) >= 0 && daysLeft(b.expiry_date) <= alertDays).length,
+        });
+      } else {
+        setExpiring({ soon: 0, expired: 0 });
+      }
+    });
+
+    task(async () => {
+      const { data: recentData, error: recentError } = await supabase
+        .from("orders")
+        .select("id, order_number, status, total, customers(name)")
+        .eq("business_id", business.id)
+        .order("created_at", { ascending: false })
+        .limit(5);
+      if (recentError) console.log("Error fetching recent orders:", recentError.message);
+      setRecentOrders((recentData as any) ?? []);
+      setRecentLoaded(true);
+    });
+
+    task(async () => {
+      const { data: news } = await supabase
+        .from("announcements")
+        .select("id, title, body")
+        .order("created_at", { ascending: false })
+        .limit(3);
+      setAnnouncements((news as Announcement[] | null) ?? []);
+      try {
+        setDismissed(JSON.parse((await AsyncStorage.getItem(DISMISSED_KEY)) ?? "[]"));
+      } catch {
+        setDismissed([]);
+      }
+    });
+
+    if (can(permissions, "purchases", "view")) task(async () => {
       const { data: sup } = await supabase.rpc("get_suppliers_with_balance", { p_business_id: business.id });
       setOwedToSuppliers(((sup as { balance: number }[] | null) ?? []).reduce((s, r) => s + Math.max(0, Number(r.balance)), 0));
-    }
+    });
 
-    if (can(permissions, "returns", "view")) {
+    if (can(permissions, "returns", "view")) task(async () => {
       const startOfToday = new Date();
       startOfToday.setHours(0, 0, 0, 0);
       const { data: noReceipt } = await supabase
@@ -197,7 +218,9 @@ export default function Dashboard() {
         .gte("created_at", startOfToday.toISOString());
       const rows = (noReceipt as { no_receipt_amount: number }[] | null) ?? [];
       setNoReceiptToday({ count: rows.length, amount: rows.reduce((s, r) => s + Number(r.no_receipt_amount), 0) });
-    }
+    });
+
+    await Promise.all(tasks);
   }, [business?.id, business?.track_expiry, business?.expiry_alert_days, chartDays, tracksStock]);
 
   useFocusEffect(
@@ -397,12 +420,30 @@ export default function Dashboard() {
   // ---- Figures -------------------------------------------------------------
 
   const profit = Number(stats?.today_profit ?? 0);
+  // A dash until the figures arrive, so nobody reads a false "Rs. 0".
+  const money = (v: number | null | undefined) => (stats ? formatCurrency(v ?? 0) : "—");
   const statSales = (
     <Stat
       key="sales"
       label="Sales"
-      value={formatCurrency(stats?.today_sales ?? 0)}
+      value={money(stats?.today_sales)}
       sub={todayReturns > 0 ? `${formatCurrency((stats?.today_sales ?? 0) - todayReturns)} after returns` : undefined}
+      onPress={canViewOrders ? () => router.push("/(app)/orders") : undefined}
+    />
+  );
+  const ordersToday = Number(stats?.today_orders ?? 0);
+  const statSalesPhone = (
+    <Stat
+      key="sales"
+      label="Sales"
+      value={money(stats?.today_sales)}
+      sub={
+        !stats
+          ? undefined
+          : todayReturns > 0
+            ? `${formatCurrency((stats?.today_sales ?? 0) - todayReturns)} after returns`
+            : `${ordersToday} ${ordersToday === 1 ? "sale" : "sales"}`
+      }
       onPress={canViewOrders ? () => router.push("/(app)/orders") : undefined}
     />
   );
@@ -410,7 +451,7 @@ export default function Dashboard() {
     <Stat
       key="returns"
       label="Returns"
-      value={formatCurrency(todayReturns)}
+      value={money(todayReturns)}
       onPress={can(permissions, "returns", "view") ? () => go("/(app)/more/returns") : undefined}
     />
   );
@@ -418,7 +459,7 @@ export default function Dashboard() {
     <Stat
       key="orders"
       label="Orders"
-      value={String(stats?.today_orders ?? 0)}
+      value={stats ? String(stats.today_orders ?? 0) : "—"}
       onPress={canViewOrders ? () => router.push("/(app)/orders") : undefined}
     />
   );
@@ -426,7 +467,7 @@ export default function Dashboard() {
     <Stat
       key="expenses"
       label="Expenses"
-      value={formatCurrency(stats?.today_expenses ?? 0)}
+      value={money(stats?.today_expenses)}
       onPress={can(permissions, "expenses", "view") ? () => go("/(app)/more/expenses") : undefined}
     />
   );
@@ -434,7 +475,7 @@ export default function Dashboard() {
     <Stat
       key="profit"
       label="Profit"
-      value={formatCurrency(profit)}
+      value={money(profit)}
       valueColor={profit > 0 ? theme.colors.success : profit < 0 ? theme.colors.error : undefined}
       onPress={() => go("/(app)/more/reports")}
     />
@@ -443,8 +484,19 @@ export default function Dashboard() {
     <Stat
       key="receivables"
       label="Receivables"
-      value={formatCurrency(stats?.total_outstanding ?? 0)}
+      value={money(stats?.total_outstanding)}
       sub="Owed by customers, all time"
+      onPress={can(permissions, "customers", "view") ? () => router.push("/(app)/customers") : undefined}
+    />
+  );
+
+  const statUdhaarPhone = (
+    <Stat
+      key="udhaar"
+      label="Udhaar"
+      value={money(stats?.total_outstanding)}
+      sub="Customers owe you"
+      valueColor={Number(stats?.total_outstanding ?? 0) > 0 ? theme.colors.warning : undefined}
       onPress={can(permissions, "customers", "view") ? () => router.push("/(app)/customers") : undefined}
     />
   );
@@ -550,7 +602,7 @@ export default function Dashboard() {
       onAction={() => router.push("/(app)/products")}
     >
       {lowStock.length === 0 ? (
-        <Text style={styles.empty}>Nothing low on stock right now</Text>
+        <Text style={styles.empty}>{lowStockLoaded ? "Nothing low on stock right now" : "Loading…"}</Text>
       ) : (
         lowStock.map((p, i) => (
           <View key={p.id} style={[styles.row, i === lowStock.length - 1 && styles.rowLast]}>
@@ -585,7 +637,7 @@ export default function Dashboard() {
       style={isDesktop ? styles.flex2 : undefined}
     >
       {recentOrders.length === 0 ? (
-        <Text style={styles.empty}>No orders yet</Text>
+        <Text style={styles.empty}>{recentLoaded ? "No orders yet" : "Loading…"}</Text>
       ) : (
         recentOrders.map((o, i) => (
           <Pressable
@@ -651,8 +703,8 @@ export default function Dashboard() {
                 s.pressed && styles.pressed,
               ]}
             >
-              <Ionicons name={a.icon} size={16} color={theme.colors.textSecondary} />
-              <Text style={styles.actionText}>{a.label}</Text>
+              <Ionicons name={a.icon} size={isDesktop ? 16 : 20} color={isDesktop ? theme.colors.textSecondary : theme.colors.primary} />
+              <Text style={[styles.actionText, !isDesktop && { fontSize: 15, fontWeight: "600" }]}>{a.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -689,6 +741,8 @@ export default function Dashboard() {
       contentContainerStyle={[
         styles.container,
         { paddingTop: insets.top + (isDesktop ? 32 : 20) },
+        // Room under the last card so the floating New sale button never covers it.
+        !isDesktop && { paddingBottom: 96 },
         isDesktop && styles.containerDesktop,
       ]}
     >
@@ -727,18 +781,17 @@ export default function Dashboard() {
       ) : (
         <>
           <View style={styles.statGrid}>
-            {sells && statSales}
-            {hasModule("sales") && statReturns}
-            {sells && statOrders}
-            {showExpenses && statExpenses}
+            {sells && statSalesPhone}
+            {showReceivables && statUdhaarPhone}
             {showProfit && statProfit}
-            {showReceivables && statReceivables}
+            {showExpenses && statExpenses}
           </View>
-          {sells && chartCard}
-          {collectionCard}
-          {lowStockCard}
-          {recentCard}
+          {/* The everyday jobs right under the figures, not at the bottom. */}
           {quickActionsBlock}
+          {lowStockCard}
+          {collectionCard}
+          {recentCard}
+          {sells && chartCard}
         </>
       )}
     </ScrollView>
@@ -1015,7 +1068,8 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
   },
-  actionMobile: { width: "48.5%" },
+  // Bigger on phones: easy to hit with a thumb while serving a customer.
+  actionMobile: { width: "48.5%", height: 52 },
   actionHover: { backgroundColor: theme.colors.background },
   actionText: { fontSize: 14, color: theme.colors.text },
 });

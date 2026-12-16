@@ -54,7 +54,6 @@ export default function NewExpense() {
       );
     }
     const amountNum = parseFloat(amount);
-    if (!title.trim()) return showAlert("Missing info", "Title is required.");
     if (isNaN(amountNum) || amountNum <= 0)
       return showAlert("Invalid amount", "Amount must be greater than 0.");
     if (!business) return;
@@ -62,7 +61,8 @@ export default function NewExpense() {
     setLoading(true);
     const { error } = await supabase.from("expenses").insert({
       business_id: business.id,
-      title: title.trim(),
+      // A note is optional; without one the category names the expense.
+      title: title.trim() || category,
       category,
       amount: amountNum,
       date,
@@ -89,18 +89,20 @@ export default function NewExpense() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <TextInput style={styles.input} placeholder="Title *" value={title} onChangeText={setTitle} />
-
-      <Text style={styles.label}>Category</Text>
-      <SegmentedControl options={CATEGORY_OPTIONS} value={category} onChange={setCategory} />
-
+      {/* The amount first: it is the one thing every expense needs. */}
       <TextInput
-        style={styles.input}
+        style={[styles.input, { fontSize: 20 }]}
         placeholder="Amount (Rs.) *"
         keyboardType="decimal-pad"
         value={amount}
         onChangeText={setAmount}
+        autoFocus
       />
+
+      <Text style={styles.label}>Category</Text>
+      <SegmentedControl options={CATEGORY_OPTIONS} value={category} onChange={setCategory} />
+
+      <TextInput style={styles.input} placeholder="What for? (optional)" value={title} onChangeText={setTitle} />
       <Text style={styles.label}>Repeat every month</Text>
       <SegmentedControl
         options={[

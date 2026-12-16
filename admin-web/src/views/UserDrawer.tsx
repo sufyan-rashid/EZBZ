@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import type { UserRow } from "../lib/types";
 import { fmtDate, relDays } from "../lib/format";
 import { DangerZone } from "./DangerZone";
+import { Icon } from "./Icon";
 
 type Props = {
   user: UserRow;
@@ -39,8 +40,8 @@ function AccountHelp({ user, onSaved }: { user: UserRow; onSaved: () => Promise<
   }
 
   return (
-    <details className="drawer-section">
-      <summary>Account help</summary>
+    <section className="block">
+      <h2>Account help</h2>
       <form className="form-grid" onSubmit={changeEmail}>
         <label className="full">
           Login email
@@ -50,7 +51,7 @@ function AccountHelp({ user, onSaved }: { user: UserRow; onSaved: () => Promise<
         <button type="button" className="btn" disabled={busy || !user.email} onClick={sendReset}>Send password reset</button>
         {msg && <p className={`${msg.ok ? "success" : "error"} full`}>{msg.text}</p>}
       </form>
-    </details>
+    </section>
   );
 }
 
@@ -73,13 +74,18 @@ export function UserDrawer({ user, onClose, onOpenBusiness, onDeleted }: Props) 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside className="drawer" role="dialog" aria-label={user.full_name ?? user.email ?? "User"}>
-        <div className="drawer-head">
+        <header className="drawer-head">
           <div>
             <h1>{user.full_name || "—"}</h1>
-            <div className="muted">{user.email}</div>
+            <div className="drawer-sub">
+              <span>{user.email}</span>
+              {user.is_platform_admin && <span className="tag">Admin</span>}
+            </div>
           </div>
-          <button className="btn ghost" onClick={onClose} aria-label="Close">✕</button>
-        </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <Icon name="x" />
+          </button>
+        </header>
 
         <dl className="facts">
           <div className="fact">
@@ -115,17 +121,17 @@ export function UserDrawer({ user, onClose, onOpenBusiness, onDeleted }: Props) 
 
         <AccountHelp user={user} onSaved={onDeleted} />
 
-        <section className="drawer-section">
-          <h2>Businesses ({user.businesses.length})</h2>
+        <section className="block">
+          <h2>Businesses</h2>
           {user.businesses.length === 0 ? (
             <p className="muted">Not part of any business. They signed up but never created or joined one.</p>
           ) : (
-            <ul className="list compact">
+            <ul className="rows">
               {user.businesses.map((b) => (
                 <li key={b.business_id}>
-                  <button className="list-main" onClick={() => onOpenBusiness(b.business_id)}>
-                    <strong>{b.name}</strong>
-                    <span className="muted">
+                  <button className="row-main link" onClick={() => onOpenBusiness(b.business_id)}>
+                    <span>{b.name}</span>
+                    <span className="muted small">
                       {b.role} · since {fmtDate(b.joined_at)}
                     </span>
                   </button>
@@ -135,20 +141,18 @@ export function UserDrawer({ user, onClose, onOpenBusiness, onDeleted }: Props) 
           )}
         </section>
 
-        {!user.is_platform_admin && (
-          <DangerZone
-            title="Delete user"
-            confirmText={user.email ?? user.user_id}
-            buttonLabel="Delete this user"
-            warning={
-              ownerOf.length > 0
-                ? `They are an owner of ${ownerOf.map((b) => b.name).join(", ")}. If they are the only owner, delete that business first.`
-                : undefined
-            }
-            description="Their login is removed and they are taken off every business. Sales and other records they made stay, without their name. This can't be undone."
-            onConfirm={remove}
-          />
-        )}
+        <DangerZone
+          title="Delete user"
+          confirmText={user.email ?? user.user_id}
+          buttonLabel="Delete this user"
+          warning={
+            ownerOf.length > 0
+              ? `They are an owner of ${ownerOf.map((b) => b.name).join(", ")}. Any business where they are the only owner is deleted too, with everything in it.`
+              : undefined
+          }
+          description="Their login is removed and they are taken off every business. Sales and other records they made stay, without their name. This can't be undone."
+          onConfirm={remove}
+        />
       </aside>
     </div>
   );

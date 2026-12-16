@@ -1,6 +1,7 @@
 import type { PaymentRow } from "../lib/types";
 import { fmtDate, isThisMonth, money } from "../lib/format";
 import { downloadCsv } from "../lib/csv";
+import { Icon } from "./Icon";
 
 export function Payments({ payments, onOpen }: { payments: PaymentRow[]; onOpen: (id: string) => void }) {
   const sum = (list: PaymentRow[]) => list.reduce((s, p) => s + Number(p.amount), 0);
@@ -9,8 +10,8 @@ export function Payments({ payments, onOpen }: { payments: PaymentRow[]; onOpen:
 
   return (
     <>
-      <section className="stats">
-        <div className="stat card accent">
+      <section className="stats three">
+        <div className="stat card">
           <div className="stat-label">This month</div>
           <div className="stat-value">{money(sum(thisMonth))}</div>
           <div className="stat-hint">{thisMonth.length} payments</div>
@@ -27,11 +28,11 @@ export function Payments({ payments, onOpen }: { payments: PaymentRow[]; onOpen:
         </div>
       </section>
 
-      <section className="card section">
-        <div className="toolbar-row">
-          <h2>Payment history</h2>
+      <section className="card flush">
+        <div className="toolbar">
+          <h2>History</h2>
           <button
-            className="btn small"
+            className="btn sm ghost push"
             onClick={() =>
               downloadCsv(
                 "ezbz-payments.csv",
@@ -43,13 +44,11 @@ export function Payments({ payments, onOpen }: { payments: PaymentRow[]; onOpen:
               )
             }
           >
-            Export CSV
+            <Icon name="download" /> Export
           </button>
         </div>
         {payments.length === 0 ? (
-          <p className="muted">
-            No payments recorded yet. Open a business and use “Record payment” when a customer pays.
-          </p>
+          <p className="empty">No payments recorded yet. Open a business and use Record a payment when a shop pays.</p>
         ) : (
           <table className="table">
             <thead>
@@ -65,10 +64,9 @@ export function Payments({ payments, onOpen }: { payments: PaymentRow[]; onOpen:
             </thead>
             <tbody>
               {payments.map((p) => (
-                <tr key={p.id} onClick={() => onOpen(p.business_id)} tabIndex={0}
-                  onKeyDown={(e) => e.key === "Enter" && onOpen(p.business_id)}>
+                <tr key={p.id} onClick={() => onOpen(p.business_id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpen(p.business_id)}>
                   <td data-label="Date">{fmtDate(p.created_at)}</td>
-                  <td data-label="Business"><strong>{p.business_name}</strong></td>
+                  <td data-label="Business">{p.business_name}</td>
                   <td data-label="Amount" className="num">{money(p.amount)}</td>
                   <td data-label="Period">{p.months} {p.months === 1 ? "month" : "months"}</td>
                   <td data-label="Method">{p.method ?? "—"}</td>

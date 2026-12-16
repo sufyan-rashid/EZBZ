@@ -25,17 +25,20 @@ export function ReminderQueue({
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="card section modal">
-        <h2>
-          Send reminders <span className="count">{Math.min(index, queue.length)} of {queue.length}</span>
-        </h2>
+      <div className="card modal">
+        <div className="card-head">
+          <h2>Send reminders</h2>
+          <span className="muted small fig">
+            {Math.min(index, queue.length)} of {queue.length}
+          </span>
+        </div>
         {items.length > queue.length && (
-          <p className="muted small">{items.length - queue.length} without a phone number are skipped.</p>
+          <p className="hint">{items.length - queue.length} without a phone number are skipped.</p>
         )}
         {current ? (
           <>
             <p>
-              Next: <strong>{current.business_name}</strong> ({current.owner_name ?? "—"})
+              Next: {current.business_name} ({current.owner_name ?? "—"})
             </p>
             <pre className="message-preview">{message(current)}</pre>
             <div className="row-actions">
@@ -44,9 +47,11 @@ export function ReminderQueue({
             </div>
           </>
         ) : (
-          <p className="success">All done.</p>
+          <p className="success">All done</p>
         )}
-        <button className="btn ghost" onClick={onClose} style={{ marginTop: 12 }}>Close</button>
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>Close</button>
+        </div>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { Text, TextInput } from "../../../../src/components/translated";
 import { Picker } from "@react-native-picker/picker";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
+import { fetchAll } from "../../../../src/lib/fetchAll";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { useSubscription } from "../../../../src/hooks/useSubscription";
@@ -85,6 +86,7 @@ export default function NewReturn() {
   const [deductionType, setDeductionType] = useState<"flat" | "percentage">("flat");
   const [deductionValue, setDeductionValue] = useState("0");
   const [notes, setNotes] = useState("");
+  const [showExtras, setShowExtras] = useState(false);
   const [refundMethod, setRefundMethod] = useState("cash");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -100,12 +102,14 @@ export default function NewReturn() {
       supabase.from("customers").select("id, name").eq("business_id", business.id).order("name"),
     ).then(({ data }) => setCustomers((data as Customer[] | null) ?? []));
     cachedRead(`return_products_${business.id}`, () =>
-      supabase
-        .from("products")
-        .select("id, name, selling_price, unit_type, unit, pack_size, pack_price")
-        .eq("business_id", business.id)
-        .eq("is_active", true)
-        .order("name"),
+      fetchAll<Product>(() =>
+        supabase
+          .from("products")
+          .select("id, name, selling_price, unit_type, unit, pack_size, pack_price")
+          .eq("business_id", business.id)
+          .eq("is_active", true)
+          .order("name"),
+      ),
     ).then(({ data, error }) => {
       if (error) console.log("Error fetching products:", (error as any)?.message ?? error);
       setProducts((data as Product[] | null) ?? []);
@@ -588,30 +592,39 @@ export default function NewReturn() {
         })
       )}
 
-      <Text style={styles.label}>Deduction (restocking fee, damage, etc.)</Text>
-      <SegmentedControl
-        options={[
-          { label: "Flat (Rs.)", value: "flat" },
-          { label: "Percentage (%)", value: "percentage" },
-        ]}
-        value={deductionType}
-        onChange={setDeductionType}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder={deductionType === "percentage" ? "Deduction % (0 = none)" : "Deduction amount (0 = none)"}
-        keyboardType="decimal-pad"
-        value={deductionValue}
-        onChangeText={setDeductionValue}
-      />
+      {/* Cutting money off a refund, and notes, are rare: tucked away until asked for. */}
+      {showExtras || Number(deductionValue) > 0 || notes ? (
+        <>
+        <Text style={styles.label}>Deduction (restocking fee, damage, etc.)</Text>
+        <SegmentedControl
+          options={[
+            { label: "Flat (Rs.)", value: "flat" },
+            { label: "Percentage (%)", value: "percentage" },
+          ]}
+          value={deductionType}
+          onChange={setDeductionType}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder={deductionType === "percentage" ? "Deduction % (0 = none)" : "Deduction amount (0 = none)"}
+          keyboardType="decimal-pad"
+          value={deductionValue}
+          onChangeText={setDeductionValue}
+        />
 
-      <TextInput
-        style={[styles.input, { height: 70 }]}
-        placeholder="Notes (optional)"
-        multiline
-        value={notes}
-        onChangeText={setNotes}
-      />
+        <TextInput
+          style={[styles.input, { height: 70 }]}
+          placeholder="Notes (optional)"
+          multiline
+          value={notes}
+          onChangeText={setNotes}
+        />
+        </>
+      ) : (
+        <Pressable onPress={() => setShowExtras(true)} hitSlop={6} style={{ marginVertical: theme.spacing.sm }}>
+          <Text style={{ color: theme.colors.primary, fontWeight: "600" }}>+ Cut some money, or add a note</Text>
+        </Pressable>
+      )}
 
       <Text style={styles.label}>Refund Paid By</Text>
       <SegmentedControl options={REFUND_METHODS} value={refundMethod} onChange={setRefundMethod} />

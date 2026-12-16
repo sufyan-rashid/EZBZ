@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
 import { supabase } from "../../../../src/lib/supabase";
+import { fetchAll } from "../../../../src/lib/fetchAll";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { can } from "../../../../src/lib/permissions";
@@ -49,14 +50,15 @@ export default function ReturnToSupplier() {
 
   useEffect(() => {
     if (!business) return;
-    supabase
-      .from("products")
-      .select("id, name, unit_type, unit, pack_size, pack_price, stock_quantity")
-      .eq("business_id", business.id)
-      .eq("is_active", true)
-      .gt("stock_quantity", 0)
-      .order("name")
-      .then(({ data }) => setProducts((data as Product[] | null) ?? []));
+    fetchAll<Product>(() =>
+      supabase
+        .from("products")
+        .select("id, name, unit_type, unit, pack_size, pack_price, stock_quantity")
+        .eq("business_id", business.id)
+        .eq("is_active", true)
+        .gt("stock_quantity", 0)
+        .order("name"),
+    ).then(({ data }) => setProducts(data ?? []));
     supabase
       .from("suppliers")
       .select("id, name")

@@ -7,24 +7,38 @@ import { Payments } from "./views/Payments";
 import { BusinessDrawer } from "./views/BusinessDrawer";
 import { Users } from "./views/Users";
 import { UserDrawer } from "./views/UserDrawer";
-import { Tools } from "./views/Tools";
+import { Announcements, Coupons, Plans } from "./views/Tools";
+import { Icon, type IconName } from "./views/Icon";
 
-const TABS = [
-  { key: "overview", label: "Overview" },
-  { key: "businesses", label: "Businesses" },
-  { key: "users", label: "Users" },
-  { key: "payments", label: "Payments" },
-  { key: "tools", label: "Tools" },
-] as const;
-type Tab = (typeof TABS)[number]["key"];
+type Page = {
+  key: string;
+  label: string;
+  icon: IconName;
+  title: string;
+  sub: string;
+};
 
-function tabFromHash(): Tab {
+const MAIN: Page[] = [
+  { key: "overview", label: "Overview", icon: "overview", title: "Overview", sub: "Money in, who uses the app, and who to follow up with" },
+  { key: "businesses", label: "Businesses", icon: "store", title: "Businesses", sub: "Every shop, its plan and when it ends" },
+  { key: "users", label: "Users", icon: "users", title: "Users", sub: "Everyone who can log in, and the shops they belong to" },
+  { key: "payments", label: "Payments", icon: "wallet", title: "Payments", sub: "Subscription payments you have recorded" },
+];
+const SETUP: Page[] = [
+  { key: "plans", label: "Plans and modules", icon: "plans", title: "Plans and modules", sub: "What each part of the app costs, and the packs built from them" },
+  { key: "coupons", label: "Coupons", icon: "ticket", title: "Coupons", sub: "Discount codes for recorded payments" },
+  { key: "announcements", label: "Announcements", icon: "megaphone", title: "Announcements", sub: "A message on every shop's dashboard" },
+];
+const PAGES = [...MAIN, ...SETUP];
+
+function pageFromHash(): string {
   const h = window.location.hash.slice(1);
-  return TABS.some((t) => t.key === h) ? (h as Tab) : "overview";
+  if (h === "tools") return "plans";
+  return PAGES.some((p) => p.key === h) ? h : "overview";
 }
 
 export function Panel({ email }: { email: string }) {
-  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [page, setPage] = useState(pageFromHash);
   const [rows, setRows] = useState<BusinessRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -57,42 +71,68 @@ export function Panel({ email }: { email: string }) {
   }, [load]);
 
   useEffect(() => {
-    const onHash = () => setTab(tabFromHash());
+    const onHash = () => {
+      setPage(pageFromHash());
+      setOpenId(null);
+      setOpenUserId(null);
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  const current = PAGES.find((p) => p.key === page) ?? PAGES[0];
   const openRow = rows.find((r) => r.business_id === openId) ?? null;
   const openUser = users.find((u) => u.user_id === openUserId) ?? null;
 
+  const navLink = (p: Page) => (
+    <a key={p.key} href={`#${p.key}`} className={page === p.key ? "on" : ""} aria-current={page === p.key ? "page" : undefined}>
+      <Icon name={p.icon} />
+      <span>{p.label}</span>
+    </a>
+  );
+
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand"><img src="/favicon.svg" alt="" className="brand-icon" />EZBZ <span>Admin</span></div>
-        <nav className="tabs">
-          {TABS.map((t) => (
-            <a key={t.key} href={`#${t.key}`} className={tab === t.key ? "active" : ""}>
-              {t.label}
-            </a>
-          ))}
+    <div className="app">
+      <aside className="side">
+        <div className="side-brand">
+          <img src="/favicon.svg" alt="" />
+          <span>EZBZ</span>
+          <span className="muted">Admin</span>
+        </div>
+        <nav className="nav">
+          {MAIN.map(navLink)}
+          <div className="nav-label">Setup</div>
+          {SETUP.map(navLink)}
         </nav>
-        <div className="topbar-right">
-          <button className="btn ghost" onClick={load} disabled={loading}>
-            {loading ? "Loading…" : "Refresh"}
-          </button>
-          <button className="btn ghost" onClick={() => supabase.auth.signOut()} title={email}>
-            Sign out
+        <div className="side-foot">
+          <div className="muted small side-email" title={email}>{email}</div>
+          <button className="btn ghost sm" onClick={() => supabase.auth.signOut()}>
+            <Icon name="logout" /> Sign out
           </button>
         </div>
-      </header>
+      </aside>
 
-      <main className="content">
-        {error && <p className="error banner">Couldn't load data: {error}</p>}
-        {tab === "overview" && <Overview rows={rows} payments={payments} onOpen={setOpenId} />}
-        {tab === "businesses" && <Businesses rows={rows} onOpen={setOpenId} />}
-        {tab === "users" && <Users users={users} onOpen={setOpenUserId} />}
-        {tab === "payments" && <Payments payments={payments} onOpen={setOpenId} />}
-        {tab === "tools" && <Tools />}
+      <main className="main">
+        <div className="page">
+          <header className="page-head">
+            <div>
+              <h1>{current.title}</h1>
+              <p className="page-sub">{current.sub}</p>
+            </div>
+            <button className="btn sm" onClick={load} disabled={loading}>
+              <Icon name="refresh" /> {loading ? "Loading…" : "Refresh"}
+            </button>
+          </header>
+
+          {error && <p className="error">Couldn't load data: {error}</p>}
+          {page === "overview" && <Overview rows={rows} payments={payments} onOpen={setOpenId} />}
+          {page === "businesses" && <Businesses rows={rows} onOpen={setOpenId} />}
+          {page === "users" && <Users users={users} onOpen={setOpenUserId} />}
+          {page === "payments" && <Payments payments={payments} onOpen={setOpenId} />}
+          {page === "plans" && <Plans />}
+          {page === "coupons" && <Coupons />}
+          {page === "announcements" && <Announcements />}
+        </div>
       </main>
 
       {openRow && (

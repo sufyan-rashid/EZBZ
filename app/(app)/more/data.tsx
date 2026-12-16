@@ -4,6 +4,7 @@ import { Text } from "../../../src/components/translated";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { supabase } from "../../../src/lib/supabase";
+import { fetchAll } from "../../../src/lib/fetchAll";
 import { fetchProductCosts } from "../../../src/lib/productCosts";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
@@ -65,10 +66,13 @@ export default function Data() {
 
   async function exportProducts() {
     if (!business) return;
-    const { data, error } = await supabase
-      .from("products")
-      .select("id, name, sku, selling_price, stock_quantity, is_active")
-      .eq("business_id", business.id);
+    const { data, error } = await fetchAll<{ id: string; name: string; sku: string | null; selling_price: number; stock_quantity: number; is_active: boolean }>(() =>
+      supabase
+        .from("products")
+        .select("id, name, sku, selling_price, stock_quantity, is_active")
+        .eq("business_id", business.id)
+        .order("name"),
+    );
     if (error) return showAlert("Error", error.message);
     const costs = await fetchProductCosts(business.id);
     await exportCSV(

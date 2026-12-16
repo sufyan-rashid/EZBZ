@@ -3,6 +3,7 @@ import { View, FlatList, Pressable, StyleSheet } from "react-native";
 import { Text } from "../../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../../src/lib/supabase";
+import { fetchAll } from "../../../../src/lib/fetchAll";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { formatQuantity, UnitType } from "../../../../src/lib/units";
 import { can } from "../../../../src/lib/permissions";
@@ -33,12 +34,14 @@ export default function InventoryList() {
 
   const load = useCallback(async () => {
     if (!business) return;
-    const { data, error } = await supabase
-      .from("products")
-      .select("id, name, sku, stock_quantity, low_stock_threshold, unit_type, unit, pack_size, pack_price")
-      .eq("business_id", business.id)
-      .eq("is_active", true)
-      .order("name");
+    const { data, error } = await fetchAll<Product>(() =>
+      supabase
+        .from("products")
+        .select("id, name, sku, stock_quantity, low_stock_threshold, unit_type, unit, pack_size, pack_price")
+        .eq("business_id", business.id)
+        .eq("is_active", true)
+        .order("name"),
+    );
     if (error) console.log("Error fetching inventory products:", error.message);
     setProducts(data ?? []);
   }, [business?.id]);

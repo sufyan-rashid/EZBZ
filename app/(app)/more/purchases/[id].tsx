@@ -216,7 +216,15 @@ export default function PurchaseDetail() {
         />
       )}
       {!cancelled && can(permissions, "purchases", "add") && (
-        <Button title={busy ? "Cancelling..." : "Cancel purchase"} variant="danger" onPress={cancel} loading={busy} />
+        // Quiet and apart from the everyday buttons: it undoes the whole purchase.
+        <Button
+          title={busy ? "Cancelling..." : "Cancel purchase"}
+          variant="outline"
+          style={{ borderColor: theme.colors.error, marginTop: theme.spacing.xl }}
+          textStyle={{ color: theme.colors.error }}
+          onPress={cancel}
+          loading={busy}
+        />
       )}
     </ScrollView>
   );

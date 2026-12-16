@@ -38,6 +38,7 @@ export default function CustomersList() {
   const isDesktop = useIsDesktop();
   const canAdd = can(permissions, "customers", "add");
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState("");
 
   const load = useCallback(async () => {
@@ -47,6 +48,7 @@ export default function CustomersList() {
     });
     if (error) console.log("Error fetching customers:", error.message);
     setCustomers(data ?? []);
+    setLoaded(true);
   }, [business?.id]);
 
   useFocusEffect(
@@ -104,12 +106,24 @@ export default function CustomersList() {
         data={filtered}
         keyExtractor={(item) => item.id}
         style={listStyles.card}
+        // Room under the last row so the floating New sale button never covers it.
+        contentContainerStyle={isDesktop ? undefined : { paddingBottom: 80 }}
         ListHeaderComponent={isDesktop && filtered.length > 0 ? <ListHeader columns={COLUMNS} /> : null}
         ListEmptyComponent={
-          <View style={listStyles.emptyBox}>
-            <Text style={listStyles.emptyText}>No customers yet.</Text>
-            {canAdd && <Button title="Add Customer" onPress={() => router.push("/(app)/customers/new")} />}
-          </View>
+          !loaded ? (
+            <View style={listStyles.emptyBox}>
+              <Text style={listStyles.emptyText}>Loading…</Text>
+            </View>
+          ) : customers.length > 0 ? (
+            <View style={listStyles.emptyBox}>
+              <Text style={listStyles.emptyText}>No customers match your search.</Text>
+            </View>
+          ) : (
+            <View style={listStyles.emptyBox}>
+              <Text style={listStyles.emptyText}>No customers yet.</Text>
+              {canAdd && <Button title="Add Customer" onPress={() => router.push("/(app)/customers/new")} />}
+            </View>
+          )
         }
         renderItem={({ item }) => {
           const open = () => router.push(`/(app)/customers/${item.id}`);

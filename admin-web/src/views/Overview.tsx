@@ -2,17 +2,9 @@ import { useMemo, useState } from "react";
 import { RevenueChart, UsagePanel } from "./Insights";
 import { ReminderQueue } from "./ReminderQueue";
 import type { BusinessRow, PaymentRow } from "../lib/types";
-import {
-  daysSince,
-  daysUntil,
-  effectiveStatus,
-  fmtDate,
-  isThisMonth,
-  money,
-  relDays,
-  whatsappLink,
-} from "../lib/format";
+import { daysSince, daysUntil, effectiveStatus, fmtDate, isThisMonth, money, relDays, whatsappLink } from "../lib/format";
 import { StatusBadge } from "./StatusBadge";
+import { Icon } from "./Icon";
 
 const PAY = "EasyPaisa/JazzCash 0300-2778713 (Sufiyan Rashid)";
 
@@ -20,6 +12,17 @@ type Props = {
   rows: BusinessRow[];
   payments: PaymentRow[];
   onOpen: (businessId: string) => void;
+};
+
+type Item = { row: BusinessRow; status: ReturnType<typeof effectiveStatus> };
+
+type List = {
+  key: string;
+  label: string;
+  empty: string;
+  items: Item[];
+  when: (r: BusinessRow) => string;
+  message: (r: BusinessRow) => string;
 };
 
 export function Overview({ rows, payments, onOpen }: Props) {
@@ -47,65 +50,73 @@ export function Overview({ rows, payments, onOpen }: Props) {
     };
   }, [rows, payments]);
 
+  const lists: List[] = [
+    {
+      key: "expiring",
+      label: "Ending in 7 days",
+      empty: "Nobody is about to run out",
+      items: s.expiringSoon,
+      when: (r) => `Ends ${relDays(r.expiry_date)}, ${fmtDate(r.expiry_date)}`,
+      message: (r) =>
+        `Assalam o Alaikum! Aap ki EZBZ subscription (${r.business_name}) ${fmtDate(r.expiry_date)} ko khatam ho rahi hai. Renew karne ke liye ${PAY} pe payment bhej ke TID is number pe bhej dein.`,
+    },
+    {
+      key: "expired",
+      label: "Ended, last 30 days",
+      empty: "No shop ran out in the last 30 days",
+      items: s.recentlyExpired,
+      when: (r) => `Ended ${relDays(r.expiry_date)}`,
+      message: (r) =>
+        `Assalam o Alaikum! Aap ki EZBZ subscription (${r.business_name}) khatam ho chuki hai. Aap ka data mehfooz hai. Renew karne ke liye ${PAY} pe payment bhej ke TID is number pe bhej dein.`,
+    },
+    {
+      key: "idle",
+      label: "No sales in 30 days",
+      empty: "Every subscribed shop is selling",
+      items: s.idlePaying,
+      when: (r) => (r.last_order_at ? `Last sale ${relDays(r.last_order_at)}` : "No sales yet"),
+      message: (r) =>
+        `Assalam o Alaikum! EZBZ (${r.business_name}) istemal karne mein koi mushkil to nahi? Hum setup mein madad kar sakte hain.`,
+    },
+    {
+      key: "new",
+      label: "New this week",
+      empty: "No new sign-ups this week",
+      items: s.newSignups,
+      when: (r) => `Joined ${relDays(r.created_at)}`,
+      message: (r) =>
+        `Assalam o Alaikum! EZBZ join karne ka shukriya (${r.business_name}). Koi sawal ho to isi number pe message karein.`,
+    },
+  ];
+
+  const diff = s.thisMonth - s.lastMonth;
+
   return (
     <>
       <section className="stats">
-        <Stat label="Collected this month" value={money(s.thisMonth)} hint={`Last month ${money(s.lastMonth)}`} accent />
-        <Stat label="Monthly recurring (MRR)" value={money(s.mrr)} hint={`${s.active} paying businesses`} />
-        <Stat label="Total collected" value={money(s.allTime)} hint={`${payments.length} payments`} />
-        <Stat label="Businesses" value={String(s.total)} hint={`${s.active} active · ${s.trial} trial · ${s.lapsed} lapsed`} />
+        <Stat
+          label="Collected this month"
+          value={money(s.thisMonth)}
+          hint={s.lastMonth || s.thisMonth ? `${diff >= 0 ? "+" : "−"}${money(Math.abs(diff))} vs last month` : "Nothing yet"}
+        />
+        <Stat label="Monthly recurring" value={money(s.mrr)} hint={`From ${s.active} paying ${s.active === 1 ? "shop" : "shops"}`} />
+        <Stat label="Collected in total" value={money(s.allTime)} hint={`${payments.length} payments`} />
+        <Stat label="Businesses" value={String(s.total)} hint={`${s.active} paying · ${s.trial} on trial · ${s.lapsed} lapsed`} />
       </section>
 
-      <RevenueChart payments={payments} />
-      <UsagePanel />
+      <div className="split">
+        <RevenueChart payments={payments} />
+        <UsagePanel />
+      </div>
 
-      <FollowUp
-        title="Expiring in the next 7 days"
-        empty="Nobody is about to expire."
-        items={s.expiringSoon}
-        onOpen={onOpen}
-        when={(r) => `Expires ${relDays(r.expiry_date)} (${fmtDate(r.expiry_date)})`}
-        message={(r) =>
-          `Assalam o Alaikum! Aap ki EZBZ subscription (${r.business_name}) ${fmtDate(r.expiry_date)} ko khatam ho rahi hai. Renew karne ke liye ${PAY} pe payment bhej ke TID is number pe bhej dein.`
-        }
-      />
-      <FollowUp
-        title="Expired in the last 30 days — win them back"
-        empty="No recent expiries."
-        items={s.recentlyExpired}
-        onOpen={onOpen}
-        when={(r) => `Expired ${relDays(r.expiry_date)}`}
-        message={(r) =>
-          `Assalam o Alaikum! Aap ki EZBZ subscription (${r.business_name}) khatam ho chuki hai. Aap ka data mehfooz hai. Renew karne ke liye ${PAY} pe payment bhej ke TID is number pe bhej dein.`
-        }
-      />
-      <FollowUp
-        title="Subscribed but no sales in 30 days"
-        empty="Every subscribed business is using the app."
-        items={s.idlePaying}
-        onOpen={onOpen}
-        when={(r) => (r.last_order_at ? `Last sale ${relDays(r.last_order_at)}` : "No sales yet")}
-        message={(r) =>
-          `Assalam o Alaikum! EZBZ (${r.business_name}) istemal karne mein koi mushkil to nahi? Hum setup mein madad kar sakte hain.`
-        }
-      />
-      <FollowUp
-        title="New sign-ups this week"
-        empty="No new sign-ups this week."
-        items={s.newSignups}
-        onOpen={onOpen}
-        when={(r) => `Joined ${relDays(r.created_at)}`}
-        message={(r) =>
-          `Assalam o Alaikum! EZBZ join karne ka shukriya (${r.business_name}). Koi sawal ho to isi number pe message karein.`
-        }
-      />
+      <FollowUps lists={lists} onOpen={onOpen} />
     </>
   );
 }
 
-function Stat({ label, value, hint, accent }: { label: string; value: string; hint: string; accent?: boolean }) {
+function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <div className={`stat card${accent ? " accent" : ""}`}>
+    <div className="stat card">
       <div className="stat-label">{label}</div>
       <div className="stat-value">{value}</div>
       <div className="stat-hint">{hint}</div>
@@ -113,50 +124,54 @@ function Stat({ label, value, hint, accent }: { label: string; value: string; hi
   );
 }
 
-type FollowUpProps = {
-  title: string;
-  bulk?: boolean;
-  empty: string;
-  items: { row: BusinessRow; status: ReturnType<typeof effectiveStatus> }[];
-  onOpen: (id: string) => void;
-  when: (r: BusinessRow) => string;
-  message: (r: BusinessRow) => string;
-};
-
-function FollowUp({ title, empty, items, onOpen, when, message }: FollowUpProps) {
+// The four follow-up lists in one card: pick a list, then message each shop.
+function FollowUps({ lists, onOpen }: { lists: List[]; onOpen: (id: string) => void }) {
+  const firstWithItems = lists.find((l) => l.items.length > 0)?.key ?? lists[0].key;
+  const [key, setKey] = useState(firstWithItems);
   const [queueOpen, setQueueOpen] = useState(false);
+  const list = lists.find((l) => l.key === key) ?? lists[0];
+
   return (
-    <section className="card section">
-      <div className="toolbar-row">
-        <h2>
-          {title} <span className="count">{items.length}</span>
-        </h2>
-        {items.length > 1 && (
-          <button className="btn small whatsapp" onClick={() => setQueueOpen(true)}>Remind all</button>
+    <section className="card">
+      <div className="card-head">
+        <h2>Follow up</h2>
+        {list.items.length > 1 && (
+          <button className="btn sm" onClick={() => setQueueOpen(true)}>
+            <Icon name="chat" /> Message all {list.items.length}
+          </button>
         )}
       </div>
-      {queueOpen && <ReminderQueue items={items.map((x) => x.row)} message={message} onClose={() => setQueueOpen(false)} />}
-      {items.length === 0 ? (
-        <p className="muted">{empty}</p>
+      <div className="seg" role="tablist">
+        {lists.map((l) => (
+          <button key={l.key} role="tab" aria-selected={key === l.key} className={key === l.key ? "on" : ""} onClick={() => setKey(l.key)}>
+            {l.label} <span className="count">{l.items.length}</span>
+          </button>
+        ))}
+      </div>
+      {queueOpen && (
+        <ReminderQueue items={list.items.map((x) => x.row)} message={list.message} onClose={() => setQueueOpen(false)} />
+      )}
+      {list.items.length === 0 ? (
+        <p className="empty">{list.empty}</p>
       ) : (
-        <ul className="list">
-          {items.map(({ row, status }) => {
-            const wa = whatsappLink(row.business_phone, message(row));
+        <ul className="rows">
+          {list.items.map(({ row, status }) => {
+            const wa = whatsappLink(row.business_phone, list.message(row));
             return (
               <li key={row.business_id}>
-                <button className="list-main" onClick={() => onOpen(row.business_id)}>
-                  <strong>{row.business_name}</strong>
-                  <span className="muted">
-                    {row.owner_name ?? "—"} · {when(row)}
+                <button className="row-main link" onClick={() => onOpen(row.business_id)}>
+                  <span>{row.business_name}</span>
+                  <span className="muted small">
+                    {row.owner_name ?? "—"} · {list.when(row)}
                   </span>
                 </button>
                 <StatusBadge status={status} />
                 {wa ? (
-                  <a className="btn small whatsapp" href={wa} target="_blank" rel="noreferrer">
-                    WhatsApp
+                  <a className="btn sm" href={wa} target="_blank" rel="noreferrer">
+                    <Icon name="chat" /> WhatsApp
                   </a>
                 ) : (
-                  <span className="muted small" title="Business has no phone number saved">
+                  <span className="muted small no-phone" title="Business has no phone number saved">
                     No phone
                   </span>
                 )}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "../../../../src/components/translated";
 import { supabase } from "../../../../src/lib/supabase";
+import { fetchAll } from "../../../../src/lib/fetchAll";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
 import { useNetwork } from "../../../../src/hooks/useNetwork";
@@ -145,13 +146,14 @@ export default function NewPurchase() {
       .eq("business_id", business.id)
       .order("name")
       .then(({ data }) => setSuppliers((data as Supplier[] | null) ?? []));
-    supabase
-      .from("products")
-      .select("id, name, unit_type, unit, selling_price, pack_size, pack_price")
-      .eq("business_id", business.id)
-      .eq("is_active", true)
-      .order("name")
-      .then(({ data }) => setProducts((data as Product[] | null) ?? []));
+    fetchAll<Product>(() =>
+      supabase
+        .from("products")
+        .select("id, name, unit_type, unit, selling_price, pack_size, pack_price")
+        .eq("business_id", business.id)
+        .eq("is_active", true)
+        .order("name"),
+    ).then(({ data }) => setProducts(data ?? []));
     fetchProductCosts(business.id).then(setCosts);
   }
 

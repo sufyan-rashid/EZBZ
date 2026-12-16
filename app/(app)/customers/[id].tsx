@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { View, Pressable, StyleSheet, ScrollView } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Text, TextInput } from "../../../src/components/translated";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
@@ -61,6 +62,8 @@ export default function CustomerProfile() {
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
   const [paymentAmount, setPaymentAmount] = useState("");
+  // Which of the two khata actions is open; only one form shows at a time.
+  const [action, setAction] = useState<"receive" | "udhaar" | null>(null);
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [sharingStatement, setSharingStatement] = useState(false);
   // Money paid ahead that has not yet paid for any udhaar.
@@ -200,6 +203,7 @@ export default function CustomerProfile() {
       await refreshOfflineSync();
       setRecordingPayment(false);
       setPaymentAmount("");
+      setAction(null);
       showAlert(
         "Saved Offline",
         "This payment is saved on this device and will sync automatically once you're back online.",
@@ -219,6 +223,7 @@ export default function CustomerProfile() {
       return;
     }
     setPaymentAmount("");
+    setAction(null);
     load();
     const left = Math.max(0, totalDue - amount);
     const extra = Math.max(0, amount - totalDue) + advance;
@@ -265,6 +270,7 @@ export default function CustomerProfile() {
       setSavingUdhaar(false);
       setUdhaarAmount("");
       setUdhaarNote("");
+      setAction(null);
       return showAlert(
         "Saved Offline",
         "This udhaar is saved on this device and will be added to their khata once you're back online.",
@@ -280,6 +286,7 @@ export default function CustomerProfile() {
     if (error) return showAlert("Error", error.message);
     setUdhaarAmount("");
     setUdhaarNote("");
+    setAction(null);
     load();
     const nowDue = Math.max(0, totalDue + amount - advance);
     showAlert("Udhaar added", `${formatCurrency(amount)} added. Udhaar now: ${formatCurrency(nowDue)}.`, [
@@ -400,41 +407,38 @@ export default function CustomerProfile() {
         )}
       </View>
 
-      {canEdit && (
-        <View style={styles.paymentSection}>
-          <Text style={styles.historyTitle}>Udhaar given</Text>
-          <View style={styles.paymentRow}>
-            <TextInput
-              style={[styles.input, { flex: 1, minWidth: 0, marginRight: theme.spacing.sm, marginBottom: 0, fontSize: 18 }]}
-              placeholder="Amount (Rs.)"
-              keyboardType="decimal-pad"
-              value={udhaarAmount}
-              onChangeText={setUdhaarAmount}
-            />
-            <Button
-              title={savingUdhaar ? "Saving..." : isConnected ? "Add" : "Add (offline)"}
-              loading={savingUdhaar}
-              onPress={handleGiveUdhaar}
-            />
-          </View>
-          <TextInput
-            style={[styles.input, { marginTop: theme.spacing.sm, marginBottom: 0 }]}
-            placeholder="For what? (e.g. 2 bags of flour, old udhaar)"
-            value={udhaarNote}
-            onChangeText={setUdhaarNote}
-            maxLength={120}
-          />
-          <Text style={styles.paymentHint}>
-            {sells
-              ? "Sales on udhaar are added by themselves. Use this for anything else, like old udhaar or cash lent."
-              : "Write what they took and how much. It goes into their khata."}
-          </Text>
+      {(canReceive || canEdit) && (
+        <View style={styles.bigActions}>
+          {canReceive && (
+            <Pressable
+              style={[styles.bigAction, action === "receive" && styles.bigActionReceiveOn]}
+              onPress={() => setAction((a) => (a === "receive" ? null : "receive"))}
+              accessibilityRole="button"
+            >
+              <Ionicons name="arrow-down-circle-outline" size={24} color={theme.colors.success} />
+              <Text style={styles.bigActionText}>Money received</Text>
+            </Pressable>
+          )}
+          {canEdit && (
+            <Pressable
+              style={[styles.bigAction, action === "udhaar" && styles.bigActionUdhaarOn]}
+              onPress={() => setAction((a) => (a === "udhaar" ? null : "udhaar"))}
+              accessibilityRole="button"
+            >
+              <Ionicons name="arrow-up-circle-outline" size={24} color={theme.colors.warning} />
+              <Text style={styles.bigActionText}>Udhaar given</Text>
+            </Pressable>
+          )}
         </View>
       )}
 
-      {canReceive && (
-        <View style={styles.paymentSection}>
-          <Text style={styles.historyTitle}>Money received</Text>
+      {canReceive && action === "receive" && (
+        <View style={styles.actionForm}>
+          {totalDue > 0 && (
+            <Pressable style={styles.fullChip} onPress={() => setPaymentAmount(String(totalDue))}>
+              <Text style={styles.fullChipText}>{`Full udhaar: ${formatCurrency(totalDue)}`}</Text>
+            </Pressable>
+          )}
           <View style={styles.paymentRow}>
             <TextInput
               style={[styles.input, { flex: 1, minWidth: 0, marginRight: theme.spacing.sm, marginBottom: 0, fontSize: 18 }]}
@@ -462,6 +466,37 @@ export default function CustomerProfile() {
             {isConnected
               ? "Oldest udhaar is paid first. Anything extra stays in their khata as advance."
               : "You're offline — this will be saved on this device and applied once it syncs."}
+          </Text>
+        </View>
+      )}
+
+      {canEdit && action === "udhaar" && (
+        <View style={styles.actionForm}>
+          <View style={styles.paymentRow}>
+            <TextInput
+              style={[styles.input, { flex: 1, minWidth: 0, marginRight: theme.spacing.sm, marginBottom: 0, fontSize: 18 }]}
+              placeholder="Amount (Rs.)"
+              keyboardType="decimal-pad"
+              value={udhaarAmount}
+              onChangeText={setUdhaarAmount}
+            />
+            <Button
+              title={savingUdhaar ? "Saving..." : isConnected ? "Add" : "Add (offline)"}
+              loading={savingUdhaar}
+              onPress={handleGiveUdhaar}
+            />
+          </View>
+          <TextInput
+            style={[styles.input, { marginTop: theme.spacing.sm, marginBottom: 0 }]}
+            placeholder="For what? (e.g. 2 bags of flour, old udhaar)"
+            value={udhaarNote}
+            onChangeText={setUdhaarNote}
+            maxLength={120}
+          />
+          <Text style={styles.paymentHint}>
+            {sells
+              ? "Sales on udhaar are added by themselves. Use this for anything else, like old udhaar or cash lent."
+              : "Write what they took and how much. It goes into their khata."}
           </Text>
         </View>
       )}
@@ -662,6 +697,41 @@ const styles = StyleSheet.create({
   orderDue: { color: theme.colors.warning, fontSize: 11, marginTop: 2 },
   orderCancelled: { color: theme.colors.muted, fontSize: 11, marginTop: 2 },
   paymentSection: { marginTop: theme.spacing.xl },
+  bigActions: { flexDirection: "row", gap: 12, marginTop: theme.spacing.lg },
+  bigAction: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minHeight: 84,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+  },
+  bigActionReceiveOn: { borderColor: theme.colors.success, borderWidth: 2 },
+  bigActionUdhaarOn: { borderColor: theme.colors.warning, borderWidth: 2 },
+  bigActionText: { fontSize: 15, fontWeight: "600", color: theme.colors.text, textAlign: "center" },
+  actionForm: {
+    marginTop: theme.spacing.md,
+    padding: theme.spacing.md,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+  },
+  fullChip: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: theme.colors.background,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    marginBottom: theme.spacing.sm,
+  },
+  fullChipText: { color: theme.colors.primary, fontWeight: "600", fontSize: 14 },
   paymentHint: { color: theme.colors.muted, fontSize: 12, marginBottom: theme.spacing.sm },
   paymentRow: { flexDirection: "row", alignItems: "center" },
 });

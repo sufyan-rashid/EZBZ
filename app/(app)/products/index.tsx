@@ -3,6 +3,7 @@ import { View, FlatList, Pressable, StyleSheet } from "react-native";
 import { Text } from "../../../src/components/translated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
+import { fetchAll } from "../../../src/lib/fetchAll";
 import { useBusiness } from "../../../src/hooks/useBusiness";
 import { useSubscription } from "../../../src/hooks/useSubscription";
 import { SearchInput } from "../../../src/components/search-input";
@@ -55,22 +56,25 @@ export default function ProductsList() {
   const [showTools, setShowTools] = useState(false);
   const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
   const [products, setProducts] = useState<Product[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState("");
 
   const loadProducts = useCallback(async () => {
     if (!business) return;
-    let query = supabase
-      .from("products")
-      .select("id, name, sku, category_id, selling_price, stock_quantity, low_stock_threshold, unit_type, unit, pack_size, pack_price")
-      .eq("business_id", business.id)
-      .eq("is_active", true)
-      .order("name");
-    if (search.trim()) {
-      query = query.ilike("name", `%${search.trim()}%`);
-    }
-    const { data, error } = await query;
+    const term = search.trim();
+    const { data, error } = await fetchAll<Product>(() => {
+      let query = supabase
+        .from("products")
+        .select("id, name, sku, category_id, selling_price, stock_quantity, low_stock_threshold, unit_type, unit, pack_size, pack_price")
+        .eq("business_id", business.id)
+        .eq("is_active", true)
+        .order("name");
+      if (term) query = query.ilike("name", `%${term}%`);
+      return query;
+    });
     if (error) console.log("Error fetching products:", error.message);
     setProducts(data ?? []);
+    setLoaded(true);
     const { data: cats } = await supabase.from("product_categories").select("id, name").eq("business_id", business.id).order("name");
     setCategories(cats ?? []);
   }, [business?.id, search]);
@@ -158,12 +162,22 @@ export default function ProductsList() {
         data={shownProducts}
         keyExtractor={(item) => item.id}
         style={listStyles.card}
+        // Room under the last row so the floating New sale button never covers it.
+        contentContainerStyle={isDesktop ? undefined : { paddingBottom: 80 }}
         ListHeaderComponent={isDesktop && products.length > 0 ? <ListHeader columns={stockOn ? COLUMNS : COLUMNS.slice(0, 2)} /> : null}
         ListEmptyComponent={
+          !loaded ? (
+            <View style={listStyles.emptyBox}>
+              <Text style={listStyles.emptyText}>Loading…</Text>
+            </View>
+          ) : (
           <View style={listStyles.emptyBox}>
-            <Text style={listStyles.emptyText}>{stockFilter === "all" ? "No products yet." : "No products here."}</Text>
-            {canAdd && stockFilter === "all" && <Button title="Add Product" onPress={() => router.push("/(app)/products/new")} />}
+            <Text style={listStyles.emptyText}>
+              {search.trim() ? "No products match your search." : stockFilter === "all" ? "No products yet." : "No products here."}
+            </Text>
+            {canAdd && stockFilter === "all" && !search.trim() && <Button title="Add Product" onPress={() => router.push("/(app)/products/new")} />}
           </View>
+          )
         }
         renderItem={({ item }) => {
           const status = stockStatus(item);

@@ -21,8 +21,12 @@ export function Login() {
   return (
     <div className="center">
       <form className="card narrow" onSubmit={onSubmit}>
-        <div className="brand"><img src="/favicon.svg" alt="" className="brand-icon" />EZBZ <span>Admin</span></div>
-        <p className="muted">Sign in with your platform admin account.</p>
+        <div className="side-brand">
+          <img src="/favicon.svg" alt="" />
+          <span>EZBZ</span>
+          <span className="muted">Admin</span>
+        </div>
+        <p className="hint">Sign in with your platform admin account</p>
         <label>
           Email
           <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />

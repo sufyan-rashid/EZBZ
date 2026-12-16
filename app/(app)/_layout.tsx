@@ -45,11 +45,13 @@ export default function AppLayout() {
 
   const segs = segments as string[];
   // Phones get a big New sale button above the tabs, like other POS apps.
+  // Only on the tab's own first screen: on a form or a record it would cover
+  // fields and buttons near the bottom.
   const showSaleButton =
     !isDesktop &&
     saleRoute !== null &&
     can(permissions, "orders", "add") &&
-    !(segs.includes("orders") && (segs.includes("new") || segs.includes("invoice"))) &&
+    segs.length <= 2 &&
     segs[1] !== "more";
 
   return (
