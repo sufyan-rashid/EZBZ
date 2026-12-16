@@ -42,6 +42,8 @@ export default function StockCount() {
   const [unitLabel, setUnitLabel] = useState<string | null>(null);
   const [packSize, setPackSize] = useState<number | null>(null);
   const [counted, setCounted] = useState("");
+  // Pack items are counted as full packs plus loose units.
+  const [loose, setLoose] = useState("");
   const [reason, setReason] = useState("");
   const [cost, setCost] = useState<number | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -93,7 +95,13 @@ export default function StockCount() {
     return `${formatCurrency(Math.round(c * 100) / 100)} per ${unitType === "each" ? "piece" : per}`;
   };
 
-  const countedNum = counted.trim() === "" ? NaN : parseFloat(counted);
+  const byPack = unitType === "pack" && !!packSize && packSize > 1;
+  const countedNum =
+    counted.trim() === "" && (!byPack || loose.trim() === "")
+      ? NaN
+      : byPack
+        ? (parseFloat(counted) || 0) * packSize! + (parseFloat(loose) || 0)
+        : parseFloat(counted);
   const diff = isNaN(countedNum) ? 0 : countedNum - currentStock;
   const reasons = diff < 0 ? LESS_REASONS : diff > 0 ? MORE_REASONS : [];
   const chosen = reasons.includes(reason) ? reason : "";
@@ -116,9 +124,9 @@ export default function StockCount() {
     if (chosen === "Supplier gave less") {
       showAlert(
         "Return it to the supplier",
-        "If the supplier sent fewer than the bill says, open that supplier and use Return stock. Their bill goes down and so does the stock.",
+        "If the supplier sent fewer than the bill says, enter the missing amount as a return. Their bill goes down and so does the stock.",
       );
-      router.push("/(app)/more/purchases");
+      router.push("/(app)/more/purchases/supplier-return");
       return;
     }
     setLoading(true);
@@ -133,6 +141,7 @@ export default function StockCount() {
       return;
     }
     setCounted("");
+    setLoose("");
     setReason("");
     loadProduct();
     loadTransactions();
@@ -155,16 +164,35 @@ export default function StockCount() {
       </Text>
 
       <Text style={styles.label}>How many are on the shelf?</Text>
-      <TextInput
-        style={styles.input}
-        placeholder={unitType === "each" ? "Count" : `Count (${unitLabel ?? "units"})`}
-        keyboardType="decimal-pad"
-        value={counted}
-        onChangeText={setCounted}
-      />
-      {unitType === "pack" && packSize ? (
-        <Text style={styles.hint}>Count single {unitLabel ?? "unit"}s — one pack = {packSize}.</Text>
-      ) : null}
+      {byPack ? (
+        <>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              placeholder="Full packs"
+              keyboardType="number-pad"
+              value={counted}
+              onChangeText={setCounted}
+            />
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              placeholder={`Loose ${unitLabel ?? "units"}`}
+              keyboardType="number-pad"
+              value={loose}
+              onChangeText={setLoose}
+            />
+          </View>
+          <Text style={styles.hint}>{`One pack = ${packSize} ${unitLabel ?? "units"}.`}</Text>
+        </>
+      ) : (
+        <TextInput
+          style={styles.input}
+          placeholder={unitType === "each" ? "Count" : `Count (${unitLabel ?? "units"})`}
+          keyboardType="decimal-pad"
+          value={counted}
+          onChangeText={setCounted}
+        />
+      )}
       <Text style={styles.hint}>New stock you bought goes in through Purchases, so its cost is right.</Text>
 
       {diff !== 0 && (
@@ -187,7 +215,7 @@ export default function StockCount() {
       )}
 
       <Button
-        title={chosen === "Supplier gave less" ? "Go to suppliers" : "Save count"}
+        title={chosen === "Supplier gave less" ? "Return to supplier" : "Save count"}
         onPress={save}
         loading={loading}
         style={{ marginBottom: theme.spacing.lg, marginTop: theme.spacing.sm }}
@@ -201,8 +229,8 @@ export default function StockCount() {
         renderItem={({ item }) => (
           <View style={styles.historyRow}>
             <Text style={styles.historyText}>
-              {item.quantity > 0 ? "+" : ""}
-              {item.quantity} ({fmt(item.previous_quantity)}
+              {item.quantity > 0 ? "+" : "-"}
+              {fmt(Math.abs(Number(item.quantity)))} ({fmt(item.previous_quantity)}
               {" → "}
               {fmt(item.new_quantity)})
             </Text>

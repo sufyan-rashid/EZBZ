@@ -20,8 +20,13 @@ export default function ForgotPassword() {
   const [loading, setLoading] = useState(false);
 
   async function handleReset() {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.includes("@")) {
+      showAlert("Missing info", "Enter a valid email address.");
+      return;
+    }
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
       redirectTo: getResetPasswordRedirectUrl(),
     });
     setLoading(false);

@@ -75,6 +75,10 @@ export default function Login() {
 
   async function handleLogin() {
     const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      showAlert("Missing info", "Enter your email and password.");
+      return;
+    }
     setLoading(true);
     // Device-session claiming happens once, centrally, in useAuth's
     // onAuthStateChange listener (which fires for this sign-in too) —

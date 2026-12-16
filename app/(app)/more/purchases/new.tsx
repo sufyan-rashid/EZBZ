@@ -11,7 +11,8 @@ import { DEFAULT_MARGIN, profitOf, suggestPrice } from "../../../../src/lib/pric
 import { formatCurrency } from "../../../../src/lib/currency";
 import { fetchProductCosts } from "../../../../src/lib/productCosts";
 import { UnitType, WEIGHT_UNIT_OPTIONS } from "../../../../src/lib/units";
-import { expiryLabel, parseExpiry } from "../../../../src/lib/expiry";
+import { parseExpiry } from "../../../../src/lib/expiry";
+import { ExpiryHint } from "../../../../src/components/product-batches";
 import { formStyles } from "../../../../src/lib/formStyles";
 import { theme } from "../../../../src/lib/theme";
 import { Button } from "../../../../src/components/button";
@@ -338,7 +339,7 @@ export default function NewPurchase() {
       if (free < 0 || (l.unit_type !== "weight" && free !== Math.floor(free)))
         return showAlert("Free quantity", `Check the free quantity of ${l.name}.`);
       if (trackExpiry && l.expiry.trim() && !parseExpiry(l.expiry))
-        return showAlert("Expiry", `Check the expiry date of ${l.name}. Write it like 06/27 or 06/2027.`);
+        return showAlert("Expiry", `Check the expiry date of ${l.name}. Write it like 06/2027.`);
       if (trackExpiry && l.batchNo.trim() && !l.expiry.trim())
         return showAlert("Expiry", `Enter the expiry date of ${l.name}'s batch.`);
       const d = num(l.discValue) || 0;
@@ -731,16 +732,12 @@ export default function NewPurchase() {
                   <Text style={formStyles.label}>Expiry (month/year)</Text>
                   <TextInput
                     style={[formStyles.input, styles.small]}
-                    placeholder="06/27"
+                    placeholder="06/2027"
                     keyboardType="numbers-and-punctuation"
                     value={l.expiry}
                     onChangeText={(v) => update(l.key, { expiry: v })}
                   />
-                  {l.expiry.trim() !== "" && (
-                    <Text style={[styles.expiryHint, parseExpiry(l.expiry) ? null : { color: theme.colors.error }]}>
-                      {parseExpiry(l.expiry) ? expiryLabel(parseExpiry(l.expiry)!) : "Write it like 06/27"}
-                    </Text>
-                  )}
+                  <ExpiryHint text={l.expiry} />
                 </View>
               </View>
             )}
@@ -889,5 +886,4 @@ const styles = StyleSheet.create({
   priceNoteText: { color: "#92400E", fontSize: 13 },
   deal: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.colors.raised },
   realCost: { color: theme.colors.success, fontSize: 13, marginTop: 4 },
-  expiryHint: { color: theme.colors.muted, fontSize: 12, marginTop: -2 },
 });

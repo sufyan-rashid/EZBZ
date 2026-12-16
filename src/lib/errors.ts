@@ -38,7 +38,12 @@ const RULES: [RegExp, string | (() => string)][] = [
 
 export function friendlyMessage(message?: string | null): string | undefined {
   if (!message) return message ?? undefined;
-  if (CODED.test(message)) return message.replace(CODED, "");
+  // Quantities come from the database as "9.000" or "2.500": show 9 and 2.5.
+  if (CODED.test(message))
+    return message
+      .replace(CODED, "")
+      .replace(/(\d)\.0+(?!\d)/g, "$1")
+      .replace(/(\d\.\d*?[1-9])0+(?!\d)/g, "$1");
   // The server says "You do not have permission to ..." both when access is
   // missing and when the plan has expired; only the second needs renewing.
   if (/^You do not have permission/i.test(message) && !subscriptionActive) {

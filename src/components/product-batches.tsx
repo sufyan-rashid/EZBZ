@@ -9,6 +9,21 @@ import { theme } from "../lib/theme";
 import { formatQuantity, splitPacks, type ProductUnitInfo } from "../lib/units";
 import { daysLeft, expiryLabel, formatExpiry, parseExpiry, type BatchRow } from "../lib/expiry";
 
+// Under an expiry field: the full date it was read as, and how long is left,
+// so "06/27" is plainly June 2027 and not the 6th of something.
+export function ExpiryHint({ text }: { text: string }) {
+  if (!text.trim()) return null;
+  const iso = parseExpiry(text);
+  if (!iso) return <Text style={[styles.hintLine, { color: theme.colors.error }]}>Write it like 06/2027</Text>;
+  const [y, m, d] = iso.split("-");
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 6 }}>
+      <Text style={styles.hintLine}>{`Until ${d}/${m}/${y}`}</Text>
+      <Text style={styles.hintLine}>{expiryLabel(iso)}</Text>
+    </View>
+  );
+}
+
 type Form = { id: string | null; batchNo: string; expiry: string; packs: string; loose: string };
 const EMPTY: Form = { id: null, batchNo: "", expiry: "", packs: "", loose: "" };
 
@@ -61,7 +76,7 @@ export function ProductBatches({
   async function save() {
     if (!form) return;
     const expiry = parseExpiry(form.expiry);
-    if (!expiry) return showAlert("Expiry", "Write the expiry date like 06/27 or 06/2027.");
+    if (!expiry) return showAlert("Expiry", "Write the expiry date like 06/2027.");
     const packs = Number(form.packs || 0);
     const loose = Number(form.loose || 0);
     const qty = isPack ? packs * info.pack_size! + loose : packs;
@@ -138,13 +153,16 @@ export function ProductBatches({
                 value={form.batchNo}
                 onChangeText={(v) => setForm({ ...form, batchNo: v })}
               />
-              <TextInput
-                style={[styles.input, { flex: 1 }]}
-                placeholder="Expiry, e.g. 06/27"
-                keyboardType="numbers-and-punctuation"
-                value={form.expiry}
-                onChangeText={(v) => setForm({ ...form, expiry: v })}
-              />
+              <View style={{ flex: 1 }}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Expiry, e.g. 06/2027"
+                  keyboardType="numbers-and-punctuation"
+                  value={form.expiry}
+                  onChangeText={(v) => setForm({ ...form, expiry: v })}
+                />
+                <ExpiryHint text={form.expiry} />
+              </View>
             </View>
             <View style={styles.formRow}>
               <TextInput
@@ -194,6 +212,7 @@ const styles = StyleSheet.create({
   title: { fontWeight: "700", color: theme.colors.text, marginBottom: 4 },
   hint: { color: theme.colors.muted, fontSize: 12, marginBottom: 6 },
   muted: { color: theme.colors.muted, fontSize: 12 },
+  hintLine: { color: theme.colors.muted, fontSize: 12, marginTop: -4, marginBottom: 6 },
   row: {
     flexDirection: "row",
     alignItems: "center",

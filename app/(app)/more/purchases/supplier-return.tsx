@@ -11,12 +11,15 @@ import { fetchProductCosts } from "../../../../src/lib/productCosts";
 import { formatQuantity, UnitType } from "../../../../src/lib/units";
 import { formStyles } from "../../../../src/lib/formStyles";
 import { theme } from "../../../../src/lib/theme";
+import { daysLeft, formatExpiry, type BatchRow } from "../../../../src/lib/expiry";
 import { Button } from "../../../../src/components/button";
 import { SearchInput } from "../../../../src/components/search-input";
 
 type Product = { id: string; name: string; unit_type: UnitType; unit: string | null; pack_size: number | null; pack_price: number | null; stock_quantity: number };
+type Supplier = { id: string; name: string };
 // Pack items: qty is whole packs plus loose units, and cost is for a full pack.
-type Line = { product: Product; qty: string; loose: string; cost: string };
+// batchId: the batch going back; null lets the earliest expiry go first.
+type Line = { product: Product; qty: string; loose: string; cost: string; batches: BatchRow[]; batchId: string | null };
 
 function packSize(p: Product) {
   return p.unit_type === "pack" && Number(p.pack_size) > 0 ? Number(p.pack_size) : 1;
@@ -28,18 +31,21 @@ function units(l: Line) {
   return { qty, cost: (parseFloat(l.cost) || 0) / size };
 }
 
-// Damaged or wrong stock going back to the supplier: stock goes out and what
-// you owe them goes down.
+// Damaged, wrong or expired stock going back to the supplier: stock goes out
+// and what you owe them goes down.
 export default function ReturnToSupplier() {
-  const { supplier } = useLocalSearchParams<{ supplier: string }>();
+  const params = useLocalSearchParams<{ supplier?: string }>();
   const { business, permissions } = useBusiness();
   const router = useRouter();
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [supplierId, setSupplierId] = useState<string | null>(params.supplier ?? null);
   const [products, setProducts] = useState<Product[]>([]);
   const [costs, setCosts] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const trackExpiry = !!business?.track_expiry;
 
   useEffect(() => {
     if (!business) return;
@@ -51,6 +57,12 @@ export default function ReturnToSupplier() {
       .gt("stock_quantity", 0)
       .order("name")
       .then(({ data }) => setProducts((data as Product[] | null) ?? []));
+    supabase
+      .from("suppliers")
+      .select("id, name")
+      .eq("business_id", business.id)
+      .order("name")
+      .then(({ data }) => setSuppliers((data as Supplier[] | null) ?? []));
     fetchProductCosts(business.id).then(setCosts);
   }, [business?.id]);
 
@@ -58,9 +70,27 @@ export default function ReturnToSupplier() {
     ? products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()) && !lines.some((l) => l.product.id === p.id)).slice(0, 8)
     : [];
   const total = lines.reduce((s, l) => s + units(l).qty * units(l).cost, 0);
+  const chosenSupplier = suppliers.find((s) => s.id === supplierId);
+
+  function updateLine(id: string, patch: Partial<Line>) {
+    setLines((prev) => prev.map((x) => (x.product.id === id ? { ...x, ...patch } : x)));
+  }
+
+  async function addLine(p: Product) {
+    const c = costs[p.id];
+    const cost = c != null ? String(Math.round(c * packSize(p) * 100) / 100) : "";
+    setLines((prev) => [...prev, { product: p, qty: "1", loose: "", cost, batches: [], batchId: null }]);
+    setSearch("");
+    if (trackExpiry && business) {
+      const { data } = await supabase.rpc("get_batch_stock", { p_business_id: business.id, p_product_id: p.id });
+      const live = ((data as BatchRow[] | null) ?? []).filter((b) => Number(b.remaining) > 0);
+      updateLine(p.id, { batches: live });
+    }
+  }
 
   async function save() {
-    if (!business || !supplier) return;
+    if (!business) return;
+    if (!supplierId) return showAlert("Supplier", "Choose the supplier you are returning to.");
     if (lines.length === 0) return showAlert("No products", "Add at least one product to return.");
     for (const l of lines) {
       const q = units(l).qty;
@@ -68,13 +98,21 @@ export default function ReturnToSupplier() {
       if (packSize(l.product) > 1 && q !== Math.floor(q))
         return showAlert("Quantity", `${l.product.name} is counted in whole packs and pieces.`);
       if (q > l.product.stock_quantity) return showAlert("Quantity", `Only ${formatQuantity(l.product.stock_quantity, l.product)} of ${l.product.name} is in stock.`);
+      const batch = l.batches.find((b) => b.id === l.batchId);
+      if (batch && q > Number(batch.remaining))
+        return showAlert("Quantity", `Only ${formatQuantity(Number(batch.remaining), l.product)} of ${l.product.name} is left in that batch.`);
       if (l.cost.trim() === "" || !(parseFloat(l.cost) >= 0)) return showAlert("Cost", `Enter the cost of ${l.product.name}.`);
     }
     setSaving(true);
     const { error } = await supabase.rpc("create_purchase_return", {
       p_business_id: business.id,
-      p_supplier_id: supplier,
-      p_items: lines.map((l) => ({ product_id: l.product.id, quantity: units(l).qty, unit_cost: units(l).cost })),
+      p_supplier_id: supplierId,
+      p_items: lines.map((l) => ({
+        product_id: l.product.id,
+        quantity: units(l).qty,
+        unit_cost: units(l).cost,
+        ...(l.batchId ? { batch_id: l.batchId } : {}),
+      })),
       p_notes: notes.trim() || null,
     });
     setSaving(false);
@@ -93,20 +131,36 @@ export default function ReturnToSupplier() {
 
   return (
     <ScrollView contentContainerStyle={formStyles.container} keyboardShouldPersistTaps="handled">
+      {/* Opened from a supplier's page the supplier is already set; from the
+          expiry list it is chosen here. */}
+      {!params.supplier && (
+        <View style={{ marginBottom: theme.spacing.md }}>
+          <Text style={formStyles.label}>Returning to</Text>
+          {suppliers.length === 0 ? (
+            <Text style={formStyles.muted}>Add the supplier first: More → Purchases & Suppliers → + Supplier.</Text>
+          ) : (
+            <View style={styles.chips}>
+              {suppliers.map((s) => (
+                <Pressable key={s.id} onPress={() => setSupplierId(s.id)} style={[styles.chip, supplierId === s.id && styles.chipOn]}>
+                  <Text style={[styles.chipText, supplierId === s.id && styles.chipTextOn]}>{s.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
+      {params.supplier && chosenSupplier && (
+        <View style={{ flexDirection: "row", gap: 6, marginBottom: 8 }}>
+          <Text style={formStyles.label}>Returning to</Text>
+          <Text style={[formStyles.label, { color: theme.colors.text, fontWeight: "600" }]}>{chosenSupplier.name}</Text>
+        </View>
+      )}
+
       <SearchInput placeholder="Search products..." value={search} onChangeText={setSearch} />
       {matches.length > 0 && (
         <View style={styles.results}>
           {matches.map((p) => (
-            <Pressable
-              key={p.id}
-              style={styles.result}
-              onPress={() => {
-                const c = costs[p.id];
-                const cost = c != null ? String(Math.round(c * packSize(p) * 100) / 100) : "";
-                setLines((prev) => [...prev, { product: p, qty: "1", loose: "", cost }]);
-                setSearch("");
-              }}
-            >
+            <Pressable key={p.id} style={styles.result} onPress={() => addLine(p)}>
               <Text>{`${p.name} (${formatQuantity(p.stock_quantity, p)} in stock)`}</Text>
             </Pressable>
           ))}
@@ -120,10 +174,33 @@ export default function ReturnToSupplier() {
               <Text style={{ color: theme.colors.error }}>Remove</Text>
             </Pressable>
           </View>
+
+          {l.batches.length > 0 && (
+            <View style={{ marginTop: 8 }}>
+              <Text style={formStyles.label}>Which batch?</Text>
+              <View style={styles.chips}>
+                <Pressable onPress={() => updateLine(l.product.id, { batchId: null })} style={[styles.chip, l.batchId === null && styles.chipOn]}>
+                  <Text style={[styles.chipText, l.batchId === null && styles.chipTextOn]}>Earliest expiry first</Text>
+                </Pressable>
+                {l.batches.map((b) => {
+                  const on = l.batchId === b.id;
+                  const expired = daysLeft(b.expiry_date) < 0;
+                  return (
+                    <Pressable key={b.id} onPress={() => updateLine(l.product.id, { batchId: b.id })} style={[styles.chip, on && styles.chipOn]}>
+                      <Text style={[styles.chipText, on && styles.chipTextOn, !on && expired && { color: theme.colors.error }]}>
+                        {`${formatExpiry(b.expiry_date)}${b.batch_no ? ` · ${b.batch_no}` : ""} · ${formatQuantity(Number(b.remaining), l.product)}`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
           <View style={{ flexDirection: "row", gap: 12, marginTop: 8 }}>
             <View style={{ flex: 1 }}>
               <Text style={formStyles.label}>{packSize(l.product) > 1 ? "Packs" : "Quantity"}</Text>
-              <TextInput style={formStyles.input} keyboardType="decimal-pad" value={l.qty} onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, qty: v } : x)))} />
+              <TextInput style={formStyles.input} keyboardType="decimal-pad" value={l.qty} onChangeText={(v) => updateLine(l.product.id, { qty: v })} />
             </View>
             {packSize(l.product) > 1 && (
               <View style={{ flex: 1 }}>
@@ -133,13 +210,13 @@ export default function ReturnToSupplier() {
                   keyboardType="number-pad"
                   placeholder="0"
                   value={l.loose}
-                  onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, loose: v } : x)))}
+                  onChangeText={(v) => updateLine(l.product.id, { loose: v })}
                 />
               </View>
             )}
             <View style={{ flex: 1 }}>
               <Text style={formStyles.label}>{packSize(l.product) > 1 ? "Cost per pack (Rs.)" : "Cost per unit (Rs.)"}</Text>
-              <TextInput style={formStyles.input} keyboardType="decimal-pad" value={l.cost} onChangeText={(v) => setLines((prev) => prev.map((x) => (x.product.id === l.product.id ? { ...x, cost: v } : x)))} />
+              <TextInput style={formStyles.input} keyboardType="decimal-pad" value={l.cost} onChangeText={(v) => updateLine(l.product.id, { cost: v })} />
             </View>
           </View>
         </View>
@@ -163,4 +240,16 @@ export default function ReturnToSupplier() {
 const styles = StyleSheet.create({
   results: { backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, marginTop: 4 },
   result: { padding: theme.spacing.md, borderBottomWidth: 1, borderBottomColor: theme.colors.raised },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+  chip: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: theme.colors.surface,
+  },
+  chipOn: { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary },
+  chipText: { color: theme.colors.text, fontSize: 13 },
+  chipTextOn: { color: "#fff", fontWeight: "600" },
 });

@@ -60,11 +60,16 @@ export default function CustomerProfile() {
   const [sharingStatement, setSharingStatement] = useState(false);
   // Money paid ahead that has not yet paid for any udhaar.
   const [unapplied, setUnapplied] = useState(0);
+  // The server's own totals, the same ones the customer list shows. Staff who
+  // may see the khata but not every sale or payment would otherwise get a
+  // wrong total worked out from the rows they can read.
+  const [serverBalance, setServerBalance] = useState<{ due: number; advance: number } | null>(null);
   const [oldUdhaar, setOldUdhaar] = useState("");
   const [showOld, setShowOld] = useState(false);
   const [payMethod, setPayMethod] = useState<"cash" | "online" | "bank">("cash");
   const [editing, setEditing] = useState(false);
 
+  const businessId = business?.id;
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
     if (error) console.log("Error fetching customer:", error.message);
@@ -90,6 +95,11 @@ export default function CustomerProfile() {
     if (returnsError) console.log("Error fetching customer returns:", returnsError.message);
     setReturnedTotal((returnData ?? []).reduce((sum, r) => sum + Number(r.net_amount), 0));
 
+    if (businessId) {
+      const { data: balances } = await supabase.rpc("get_customers_with_balance", { p_business_id: businessId });
+      const mine = ((balances as { id: string; total_due: number; advance: number }[] | null) ?? []).find((b) => b.id === id);
+      setServerBalance(mine ? { due: Number(mine.total_due), advance: Number(mine.advance ?? 0) } : null);
+    }
     const live = (orderData ?? []).filter((o: any) => o.status === "completed");
     const liveIds = new Set(live.map((o: any) => o.id));
     const [{ data: pays }, { data: credits }, { data: advances }] = await Promise.all([
@@ -127,7 +137,7 @@ export default function CustomerProfile() {
     });
     setLedger(withBalance.reverse());
     setLoadingData(false);
-  }, [id]);
+  }, [id, businessId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -140,8 +150,8 @@ export default function CustomerProfile() {
   const totalOrders = sales.length;
   const totalSpent = Math.max(0, sales.reduce((sum, o) => sum + Number(o.total), 0) - returnedTotal);
   const ordersDue = activeOrders.reduce((sum, o) => sum + orderDue(o), 0);
-  const totalDue = Math.max(0, ordersDue - unapplied);
-  const advance = Math.max(0, unapplied - ordersDue);
+  const totalDue = serverBalance ? serverBalance.due : Math.max(0, ordersDue - unapplied);
+  const advance = serverBalance ? serverBalance.advance : Math.max(0, unapplied - ordersDue);
   const canReceive = getSalesRules(permissions, role === "Owner").receive_payments;
   const lastOrder = orders[0]?.created_at;
 
