@@ -9,6 +9,7 @@ import { useRouter } from "expo-router";
 import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { can } from "../../../src/lib/permissions";
 import { formatCurrency } from "../../../src/lib/currency";
 import { Button } from "../../../src/components/button";
@@ -57,6 +58,8 @@ function parseRow(raw: Record<string, string>): ParsedRow {
 
 export default function ImportProducts() {
   const { business, permissions } = useBusiness();
+  // Without the Stock module stock isn't counted, so it isn't mentioned.
+  const stockOn = useSubscription().hasModule("stock");
   const router = useRouter();
   const [rows, setRows] = useState<ParsedRow[]>([]);
   const [fileName, setFileName] = useState("");
@@ -153,7 +156,7 @@ export default function ImportProducts() {
       category_id: r.category ? (categoryMap.get(r.category.toLowerCase()) ?? null) : null,
       selling_price: r.selling_price,
       cost_price: r.cost_price,
-      stock_quantity: r.stock_quantity,
+      stock_quantity: stockOn ? r.stock_quantity : 0,
       low_stock_threshold: r.low_stock_threshold,
     }));
 

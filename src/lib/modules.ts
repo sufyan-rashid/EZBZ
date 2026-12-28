@@ -3,6 +3,24 @@
 // No list means every module, which is how trials and older shops work.
 export type ModuleKey = "invoice" | "sales" | "khata" | "stock" | "purchases" | "expiry" | "expenses" | "reports";
 
+// Development only, on the web: open any page with ?modules=sales,khata and
+// the app acts as if the shop has just those modules until ?modules=all, so
+// every plan can be looked at on localhost without changing a real
+// subscription. The server still checks the real plan. Release builds and
+// phones never read it.
+const DEV_MODULES_KEY = "ezbz_dev_modules";
+export function devModules(real: string[] | null | undefined): string[] | null {
+  const w = typeof window !== "undefined" ? (window as unknown as { location?: Location; sessionStorage?: Storage }) : undefined;
+  if (!__DEV__ || !w?.sessionStorage || !w.location) return real ?? null;
+  const param = new URLSearchParams(w.location.search).get("modules");
+  if (param !== null) {
+    if (param === "" || param === "all") w.sessionStorage.removeItem(DEV_MODULES_KEY);
+    else w.sessionStorage.setItem(DEV_MODULES_KEY, param);
+  }
+  const saved = w.sessionStorage.getItem(DEV_MODULES_KEY);
+  return saved ? saved.split(",").map((m) => m.trim()).filter(Boolean) : (real ?? null);
+}
+
 export function hasModule(modules: string[] | null | undefined, key: ModuleKey): boolean {
   return !modules || modules.includes(key);
 }

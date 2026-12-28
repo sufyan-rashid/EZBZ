@@ -14,7 +14,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { cachedRead } from "../lib/offlineCache";
 import { fullAccessPermissions, GranularPermissions } from "../lib/permissions";
 import { setReceiptSettings } from "../lib/invoice";
-import { maskPermissions } from "../lib/modules";
+import { devModules, maskPermissions } from "../lib/modules";
 
 const ACTIVE_BUSINESS_KEY = "ezbz_active_business_id";
 
@@ -176,7 +176,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     cachedRead(`modules_${activeId}`, () =>
       supabase.from("subscriptions").select("modules").eq("business_id", activeId).maybeSingle(),
     ).then(({ data }) => {
-      const list = ((data as { modules?: string[] | null } | null)?.modules as string[] | null) ?? null;
+      const list = devModules((data as { modules?: string[] | null } | null)?.modules);
       if (live) setLoadedModules({ businessId: activeId, modules: list });
     });
     return () => {

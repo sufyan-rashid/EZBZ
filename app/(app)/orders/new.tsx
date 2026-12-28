@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { View, Pressable, StyleSheet, ScrollView, Linking } from "react-native";
 import { Text, TextInput } from "../../../src/components/translated";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter } from "expo-router";
+import { useRouter, Redirect } from "expo-router";
 import { normalizePakistaniPhone } from "../../../src/lib/whatsapp";
 import { supabase } from "../../../src/lib/supabase";
 import { fetchAll } from "../../../src/lib/fetchAll";
@@ -479,7 +479,7 @@ export default function NewOrder() {
         name: newProductName.trim(),
         selling_price: price,
         cost_price: cost,
-        stock_quantity: qty,
+        stock_quantity: stockOn ? qty : 0,
         low_stock_threshold: 5,
         sku: newProductSku.trim() || null,
       })
@@ -907,6 +907,17 @@ export default function NewOrder() {
         : extraKept > 0.005
           ? { text: `${formatCurrency(extraKept)} goes to their khata`, color: theme.colors.success }
           : { text: "Paid in full", color: theme.colors.success };
+
+  // Reached by a link or an old bookmark without shop sales in the plan:
+  // a bills-only shop goes to its bill screen, anyone else is told why.
+  if (!hasModule("sales")) {
+    if (hasModule("invoice")) return <Redirect href="/(app)/orders/invoice" />;
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: theme.spacing.lg }}>
+        <Text style={{ color: theme.colors.muted, textAlign: "center" }}>Shop sales are not part of your plan. Contact EZBZ to turn them on.</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>

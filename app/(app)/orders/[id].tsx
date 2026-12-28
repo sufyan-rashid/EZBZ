@@ -7,6 +7,7 @@ import { normalizePakistaniPhone } from "../../../src/lib/whatsapp";
 import { supabase } from "../../../src/lib/supabase";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { generateAndShareInvoice, InvoiceFormat, PAYMENT_METHOD_LABELS } from "../../../src/lib/invoice";
 import { can } from "../../../src/lib/permissions";
 import { formatQuantity, UnitType } from "../../../src/lib/units";
@@ -45,6 +46,8 @@ type OrderDetailData = {
 export default function OrderDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { business, permissions } = useBusiness();
+  // Without the Stock module stock isn't counted, so it isn't mentioned.
+  const stockOn = useSubscription().hasModule("stock");
   const router = useRouter();
   const [order, setOrder] = useState<OrderDetailData | null>(null);
   const [items, setItems] = useState<OrderItem[]>([]);
@@ -151,8 +154,12 @@ export default function OrderDetail() {
           ? `The ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
           : "This bill will be cancelled. This cannot be undone."
         : order.amount_paid > 0
-          ? `Stock will be restored for every item, and the ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
-          : "Stock will be restored for every item. This cannot be undone.",
+          ? stockOn
+            ? `Stock will be restored for every item, and the ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
+            : `The ${formatCurrency(order.amount_paid)} collected will be recorded as refunded to the customer. This cannot be undone.`
+          : stockOn
+            ? "Stock will be restored for every item. This cannot be undone."
+            : "This order will be cancelled. This cannot be undone.",
       [
         { text: "No", style: "cancel" },
         {

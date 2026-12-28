@@ -10,7 +10,7 @@ import { supabase } from "../lib/supabase";
 import { cachedRead } from "../lib/offlineCache";
 import { getEffectiveStatus, EffectiveSubscriptionStatus } from "../lib/subscriptionStatus";
 import { useBusiness } from "./useBusiness";
-import { hasModule as moduleOn, ModuleKey } from "../lib/modules";
+import { devModules, hasModule as moduleOn, ModuleKey } from "../lib/modules";
 
 type Subscription = {
   id: string;
@@ -82,7 +82,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
         effectiveStatus,
         isActive,
         loading,
-        hasModule: (key: ModuleKey) => moduleOn(subscription?.modules, key),
+        hasModule: (key: ModuleKey) => moduleOn(devModules(subscription?.modules), key),
         refreshSubscription: fetchSubscription,
       }}
     >

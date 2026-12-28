@@ -8,6 +8,7 @@ import { fetchAll } from "../../../src/lib/fetchAll";
 import { fetchProductCosts } from "../../../src/lib/productCosts";
 import { showAlert } from "../../../src/lib/alert";
 import { useBusiness } from "../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../src/hooks/useSubscription";
 import { can } from "../../../src/lib/permissions";
 import { theme } from "../../../src/lib/theme";
 import { ConfirmDelete } from "../../../src/components/confirm-delete";
@@ -52,6 +53,12 @@ async function exportCSV(filename: string, headers: string[], rows: (string | nu
 
 export default function Data() {
   const { business, permissions, role, refreshBusiness } = useBusiness();
+  // Without the Stock module stock isn't counted, so it isn't mentioned.
+  const stockOn = useSubscription().hasModule("stock");
+  const { hasModule } = useSubscription();
+  // Only exports for parts of the app the shop has.
+  const showProducts = hasModule("sales") || stockOn || hasModule("purchases");
+  const showOrders = hasModule("sales") || hasModule("invoice") || hasModule("khata");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   async function deleteBusiness() {
@@ -77,8 +84,12 @@ export default function Data() {
     const costs = await fetchProductCosts(business.id);
     await exportCSV(
       "products.csv",
-      ["Name", "SKU", "Selling Price", "Cost Price", "Stock", "Active"],
-      (data ?? []).map((p) => [p.name, p.sku ?? "", p.selling_price, costs[p.id] ?? "", p.stock_quantity, p.is_active ? "Yes" : "No"]),
+      stockOn ? ["Name", "SKU", "Selling Price", "Cost Price", "Stock", "Active"] : ["Name", "SKU", "Selling Price", "Cost Price", "Active"],
+      (data ?? []).map((p) =>
+        stockOn
+          ? [p.name, p.sku ?? "", p.selling_price, costs[p.id] ?? "", p.stock_quantity, p.is_active ? "Yes" : "No"]
+          : [p.name, p.sku ?? "", p.selling_price, costs[p.id] ?? "", p.is_active ? "Yes" : "No"],
+      ),
     );
   }
 
@@ -146,18 +157,26 @@ export default function Data() {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.sectionTitle}>Export Data</Text>
       <View style={styles.card}>
-        <Pressable style={styles.exportButton} onPress={exportProducts}>
-          <Text style={styles.exportButtonText}>Export Products</Text>
-        </Pressable>
-        <Pressable style={styles.exportButton} onPress={exportCustomers}>
-          <Text style={styles.exportButtonText}>Export Customers</Text>
-        </Pressable>
-        <Pressable style={styles.exportButton} onPress={exportOrders}>
-          <Text style={styles.exportButtonText}>Export Orders</Text>
-        </Pressable>
-        <Pressable style={[styles.exportButton, { marginBottom: 0 }]} onPress={exportExpenses}>
-          <Text style={styles.exportButtonText}>Export Expenses</Text>
-        </Pressable>
+        {showProducts && (
+          <Pressable style={styles.exportButton} onPress={exportProducts}>
+            <Text style={styles.exportButtonText}>Export Products</Text>
+          </Pressable>
+        )}
+        {hasModule("khata") && (
+          <Pressable style={styles.exportButton} onPress={exportCustomers}>
+            <Text style={styles.exportButtonText}>Export Customers</Text>
+          </Pressable>
+        )}
+        {showOrders && (
+          <Pressable style={styles.exportButton} onPress={exportOrders}>
+            <Text style={styles.exportButtonText}>{hasModule("sales") || hasModule("invoice") ? "Export Orders" : "Export Udhaar"}</Text>
+          </Pressable>
+        )}
+        {hasModule("expenses") && (
+          <Pressable style={styles.exportButton} onPress={exportExpenses}>
+            <Text style={styles.exportButtonText}>Export Expenses</Text>
+          </Pressable>
+        )}
       </View>
 
       {role === "Owner" && business && (

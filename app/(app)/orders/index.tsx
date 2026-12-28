@@ -123,7 +123,8 @@ export default function OrdersList() {
           { label: "All", value: "all" },
           { label: "Today", value: "today" },
           { label: "7 days", value: "week" },
-          { label: "Udhaar", value: "udhaar" },
+          // Udhaar needs the khata.
+          ...(hasModule("khata") ? [{ label: "Udhaar", value: "udhaar" as const }] : []),
           { label: "Cancelled", value: "cancelled" },
         ]}
         value={filter}

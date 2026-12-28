@@ -103,7 +103,7 @@ export default function PurchasesHome() {
           style={listStyles.card}
           ListEmptyComponent={
             <View style={listStyles.emptyBox}>
-              <Text style={listStyles.emptyText}>No suppliers yet. Add the people you buy stock from.</Text>
+              <Text style={listStyles.emptyText}>No suppliers yet. Add the people you buy from.</Text>
             </View>
           }
           renderItem={({ item }) => (

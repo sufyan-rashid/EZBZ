@@ -5,6 +5,7 @@ import { Text } from "../../../../src/components/translated";
 import { supabase } from "../../../../src/lib/supabase";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../../src/hooks/useSubscription";
 import { can } from "../../../../src/lib/permissions";
 import { formatCurrency } from "../../../../src/lib/currency";
 import { formatQuantity, UnitType } from "../../../../src/lib/units";
@@ -44,6 +45,8 @@ type Purchase = {
 export default function PurchaseDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { business, permissions } = useBusiness();
+  // Without the Stock module stock isn't counted, so it isn't mentioned.
+  const stockOn = useSubscription().hasModule("stock");
   const router = useRouter();
   const [p, setP] = useState<Purchase | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -104,7 +107,7 @@ export default function PurchaseDetail() {
     if (paid > 0 && p!.supplier_id) {
       showAlert(
         "Cancel this purchase?",
-        `Its stock is taken back out. You paid ${formatCurrency(paid)} for it. Did the supplier give that money back?`,
+        `${stockOn ? "Its stock is taken back out. " : ""}You paid ${formatCurrency(paid)} for it. Did the supplier give that money back?`,
         [
           { text: "Keep", style: "cancel" },
           { text: "Yes, money back", onPress: () => doCancel(true) },
@@ -115,7 +118,9 @@ export default function PurchaseDetail() {
     }
     showAlert(
       "Cancel this purchase?",
-      "Its stock is taken back out, cost prices go back to what they were, and it is removed from the supplier's khata.",
+      stockOn
+        ? "Its stock is taken back out, cost prices go back to what they were, and it is removed from the supplier's khata."
+        : "It is removed from the supplier's khata.",
       [
         { text: "Keep", style: "cancel" },
         { text: "Cancel purchase", style: "destructive", onPress: () => doCancel(true) },

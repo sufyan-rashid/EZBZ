@@ -6,6 +6,7 @@ import { supabase } from "../../../../src/lib/supabase";
 import { fetchAll } from "../../../../src/lib/fetchAll";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../../src/hooks/useSubscription";
 import { useNetwork } from "../../../../src/hooks/useNetwork";
 import { can } from "../../../../src/lib/permissions";
 import { DEFAULT_MARGIN, profitOf, suggestPrice } from "../../../../src/lib/pricing";
@@ -109,6 +110,8 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 export default function NewPurchase() {
   const { business, permissions } = useBusiness();
+  // Without the Stock module stock isn't counted, so it isn't mentioned.
+  const stockOn = useSubscription().hasModule("stock");
   const trackExpiry = !!business?.track_expiry;
   const { isConnected } = useNetwork();
   const router = useRouter();
@@ -429,11 +432,11 @@ export default function NewPurchase() {
   if (done) {
     return (
       <View style={[formStyles.centered, { gap: 12 }]}>
-        <Text style={{ fontSize: 22, fontWeight: "600", color: theme.colors.text }}>Stock received</Text>
+        <Text style={{ fontSize: 22, fontWeight: "600", color: theme.colors.text }}>{stockOn ? "Stock received" : "Purchase saved"}</Text>
         <Text style={formStyles.muted}>
           {done.number} · {formatCurrency(done.total)}
         </Text>
-        <Text style={[formStyles.muted, { textAlign: "center" }]}>Stock and cost prices are updated.</Text>
+        <Text style={[formStyles.muted, { textAlign: "center" }]}>{stockOn ? "Stock and cost prices are updated." : "Cost prices are updated."}</Text>
         <Button title="New purchase" onPress={reset} style={{ minWidth: 220 }} />
         {done.supplierId && (
           <Button
@@ -779,7 +782,7 @@ export default function NewPurchase() {
 
             <View style={[formStyles.rowBetween, { marginTop: 6 }]}>
               <Text style={formStyles.muted}>
-                {(num(l.free) || 0) > 0 || isPack ? `Stock in: ${b.qty + (num(l.free) || 0)}${isPack ? ` ${l.unit ?? ""}` : ""}` : ""}
+                {stockOn && ((num(l.free) || 0) > 0 || isPack) ? `Stock in: ${b.qty + (num(l.free) || 0)}${isPack ? ` ${l.unit ?? ""}` : ""}` : ""}
               </Text>
               <Text style={formStyles.muted}>{formatCurrency(lineTotal)}</Text>
             </View>
@@ -864,7 +867,7 @@ export default function NewPurchase() {
         onChangeText={setNotes}
       />
       <Button
-        title={!isConnected ? "No Internet — Can't Save" : saving ? "Saving..." : "Save — stock received"}
+        title={!isConnected ? "No Internet — Can't Save" : saving ? "Saving..." : (stockOn ? "Save — stock received" : "Save purchase")}
         onPress={save}
         disabled={!isConnected}
         loading={saving}

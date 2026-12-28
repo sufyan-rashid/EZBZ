@@ -18,6 +18,8 @@ export default function BusinessSettings() {
   const { business, refreshBusiness, permissions } = useBusiness();
   // Expiry tracking is its own module.
   const expiryOn = useSubscription().hasModule("expiry");
+  const salesOn = useSubscription().hasModule("sales");
+  const stockOn = useSubscription().hasModule("stock");
   const { subscription, effectiveStatus } = useSubscription();
 
   const [bizName, setBizName] = useState("");
@@ -252,8 +254,12 @@ export default function BusinessSettings() {
         )}
       </View>
 
-      <Text style={styles.sectionTitle}>Sales and medicines</Text>
+      {(salesOn || expiryOn) && (
+      <>
+      <Text style={styles.sectionTitle}>{salesOn ? "Sales and medicines" : "Medicines"}</Text>
       <View style={styles.card}>
+        {salesOn && (
+        <>
         <Text style={styles.fieldTitle}>Discount on every sale</Text>
         <Text style={styles.fieldHint}>
           Put on every new sale by itself, for all staff. It can still be changed or removed on a sale. Leave empty for no discount.
@@ -274,6 +280,8 @@ export default function BusinessSettings() {
           onChangeText={setDiscValue}
           editable={canEditSettings}
         />
+        </>
+        )}
 
         {expiryOn && (
         <View style={styles.switchRow}>
@@ -301,6 +309,8 @@ export default function BusinessSettings() {
           <Button title={savingShop ? "Saving..." : "Save"} onPress={saveShopRules} loading={savingShop} />
         )}
       </View>
+      </>
+      )}
 
       <Text style={styles.sectionTitle}>Subscription</Text>
       <View style={styles.card}>
@@ -320,7 +330,7 @@ export default function BusinessSettings() {
       <Text style={styles.sectionTitle}>Preferences</Text>
       <View style={styles.card}>
         <Row label="Date Format" value="Locale default" />
-        <Row label="Low Stock Alerts" value="Shown on Dashboard" />
+        {stockOn && <Row label="Low Stock Alerts" value="Shown on Dashboard" />}
       </View>
     </ScrollView>
   );

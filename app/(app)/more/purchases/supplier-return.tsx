@@ -6,6 +6,7 @@ import { supabase } from "../../../../src/lib/supabase";
 import { fetchAll } from "../../../../src/lib/fetchAll";
 import { showAlert } from "../../../../src/lib/alert";
 import { useBusiness } from "../../../../src/hooks/useBusiness";
+import { useSubscription } from "../../../../src/hooks/useSubscription";
 import { can } from "../../../../src/lib/permissions";
 import { formatCurrency } from "../../../../src/lib/currency";
 import { fetchProductCosts } from "../../../../src/lib/productCosts";
@@ -37,6 +38,8 @@ function units(l: Line) {
 export default function ReturnToSupplier() {
   const params = useLocalSearchParams<{ supplier?: string }>();
   const { business, permissions } = useBusiness();
+  // Without the Stock module stock isn't counted, so it isn't mentioned.
+  const stockOn = useSubscription().hasModule("stock");
   const router = useRouter();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierId, setSupplierId] = useState<string | null>(params.supplier ?? null);
@@ -46,19 +49,20 @@ export default function ReturnToSupplier() {
   const [lines, setLines] = useState<Line[]>([]);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
-  const trackExpiry = !!business?.track_expiry;
+  // Batches belong to counted stock.
+  const trackExpiry = !!business?.track_expiry && stockOn;
 
   useEffect(() => {
     if (!business) return;
-    fetchAll<Product>(() =>
-      supabase
+    fetchAll<Product>(() => {
+      const q = supabase
         .from("products")
         .select("id, name, unit_type, unit, pack_size, pack_price, stock_quantity")
         .eq("business_id", business.id)
-        .eq("is_active", true)
-        .gt("stock_quantity", 0)
-        .order("name"),
-    ).then(({ data }) => setProducts(data ?? []));
+        .eq("is_active", true);
+      // Without counted stock any product can go back to the supplier.
+      return stockOn ? q.gt("stock_quantity", 0) : q;
+    }).then(({ data }) => setProducts(data ?? []));
     supabase
       .from("suppliers")
       .select("id, name")
@@ -66,7 +70,7 @@ export default function ReturnToSupplier() {
       .order("name")
       .then(({ data }) => setSuppliers((data as Supplier[] | null) ?? []));
     fetchProductCosts(business.id).then(setCosts);
-  }, [business?.id]);
+  }, [business?.id, stockOn]);
 
   const matches = search.trim()
     ? products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()) && !lines.some((l) => l.product.id === p.id)).slice(0, 8)
@@ -99,7 +103,7 @@ export default function ReturnToSupplier() {
       if (!(q > 0)) return showAlert("Quantity", `Enter the quantity of ${l.product.name}.`);
       if (packSize(l.product) > 1 && q !== Math.floor(q))
         return showAlert("Quantity", `${l.product.name} is counted in whole packs and pieces.`);
-      if (q > l.product.stock_quantity) return showAlert("Quantity", `Only ${formatQuantity(l.product.stock_quantity, l.product)} of ${l.product.name} is in stock.`);
+      if (stockOn && q > l.product.stock_quantity) return showAlert("Quantity", `Only ${formatQuantity(l.product.stock_quantity, l.product)} of ${l.product.name} is in stock.`);
       const batch = l.batches.find((b) => b.id === l.batchId);
       if (batch && q > Number(batch.remaining))
         return showAlert("Quantity", `Only ${formatQuantity(Number(batch.remaining), l.product)} of ${l.product.name} is left in that batch.`);
@@ -163,7 +167,7 @@ export default function ReturnToSupplier() {
         <View style={styles.results}>
           {matches.map((p) => (
             <Pressable key={p.id} style={styles.result} onPress={() => addLine(p)}>
-              <Text>{`${p.name} (${formatQuantity(p.stock_quantity, p)} in stock)`}</Text>
+              <Text>{stockOn ? `${p.name} (${formatQuantity(p.stock_quantity, p)} in stock)` : p.name}</Text>
             </Pressable>
           ))}
         </View>

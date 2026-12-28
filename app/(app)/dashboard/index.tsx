@@ -369,7 +369,8 @@ export default function Dashboard() {
           onPress={() => go("/(app)/more/pending-sync")}
         />
       )}
-      {noReceiptToday.count > 0 && (
+      {/* Checked again here: the first load can run before the plan is known. */}
+      {noReceiptToday.count > 0 && hasModule("sales") && can(permissions, "returns", "view") && (
         <Notice
           icon="receipt-outline"
           color={theme.colors.warning}
@@ -378,7 +379,7 @@ export default function Dashboard() {
           onPress={() => go("/(app)/more/returns")}
         />
       )}
-      {owedToSuppliers > 0 && (
+      {owedToSuppliers > 0 && hasModule("purchases") && can(permissions, "purchases", "view") && (
         <Notice
           icon="cube-outline"
           color={theme.colors.textSecondary}
@@ -387,7 +388,7 @@ export default function Dashboard() {
           onPress={() => go("/(app)/more/purchases")}
         />
       )}
-      {expiring.expired > 0 && (
+      {expiring.expired > 0 && hasModule("expiry") && (
         <Notice
           icon="warning-outline"
           color={theme.colors.error}
@@ -396,7 +397,7 @@ export default function Dashboard() {
           onPress={() => router.push("/(app)/more/expiry" as any)}
         />
       )}
-      {expiring.soon > 0 && (
+      {expiring.soon > 0 && hasModule("expiry") && (
         <Notice
           icon="time-outline"
           color={theme.colors.warning}
@@ -577,7 +578,8 @@ export default function Dashboard() {
   // ---- Lists ---------------------------------------------------------------
 
   const breakdown = Object.entries(stats?.payment_breakdown ?? {});
-  const collectionCard = (
+  // Money comes in only through sales, bills or the khata.
+  const collectionCard = !(sells || hasModule("khata")) ? null : (
     <Card title="Collected today">
       {breakdown.length === 0 ? (
         <Text style={styles.empty}>{sells ? "No sales yet today" : "Nothing collected yet today"}</Text>

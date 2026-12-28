@@ -73,6 +73,7 @@ export default function NewReturn() {
   const { business, permissions } = useBusiness();
   // Without khata a return is always a walk-in, refunded in cash.
   const khataOn = useSubscription().hasModule("khata");
+  const stockOn = useSubscription().hasModule("stock");
   const { session } = useAuth();
   const { isConnected } = useNetwork();
   const { refresh: refreshOfflineSync } = useOfflineSync();
@@ -382,7 +383,7 @@ export default function NewReturn() {
     setSaving(false);
     showAlert(
       "Return Processed",
-      `${result.return_number}: ${settlement} Stock has been updated.`,
+      stockOn ? `${result.return_number}: ${settlement} Stock has been updated.` : `${result.return_number}: ${settlement}`,
       [{ text: "OK", onPress: () => router.back() }],
     );
   }
@@ -708,7 +709,9 @@ export default function NewReturn() {
       />
       <Text style={styles.hint}>
         {isConnected
-          ? "Stock is restored immediately for every item returned."
+          ? stockOn
+            ? "Stock is restored immediately for every item returned."
+            : ""
           : "You're offline — this return will be saved on this device and synced automatically once you're back online."}
       </Text>
     </ScrollView>
